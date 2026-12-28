@@ -1,0 +1,26 @@
+# macOS and local development
+.DS_Store
+._*
+.idea/
+.vscode/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+
+# Compiled products, test runs, and release archives
+/build/
+/dist/
+.build/
+*.app/
+*.dSYM/
+*.zip
+*.dmg
+*.log
+
+# Per-user data
+contents-v*.json
+catalog-v*.json
+feed.json
+*.plist.local
+.env
+.env.*
