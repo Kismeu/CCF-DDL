@@ -8,8 +8,8 @@
   在 Mac 桌面跟踪 CCF A 类会议，按方向挑选其他会议和期刊，安排自己的投稿计划。
 </p>
 <p align="center">
-  <a href="https://github.com/Kismeu/CCF-Countdown/raw/refs/heads/downloads/v3.1/CCF-Countdown-v3.1-macOS-arm64.zip"><strong>下载 v3.1</strong></a>
-  · <a href="https://github.com/Kismeu/CCF-Countdown/releases/tag/v3.1">版本说明</a>
+  <a href="https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1/CCF-Countdown-v3.1-macOS-arm64.zip"><strong>下载 v3.1</strong></a>
+  · <a href="https://github.com/Kismeu/CCF-DDL/releases/tag/v3.1">版本说明</a>
   · <a href="#桌面卡片">桌面卡片</a>
   · <a href="#从源码构建">从源码构建</a>
 </p>
@@ -24,11 +24,11 @@
 
 **Apple 芯片 Mac（arm64） · macOS 14 或更高版本**。应用使用 SwiftUI 和 AppKit 开发，内置可离线检索的会议和期刊目录。
 
-1. [下载应用 ZIP](https://github.com/Kismeu/CCF-Countdown/raw/refs/heads/downloads/v3.1/CCF-Countdown-v3.1-macOS-arm64.zip)，或从[下载目录](https://github.com/Kismeu/CCF-Countdown/tree/downloads/v3.1)获取 `CCF-Countdown-v3.1-macOS-arm64.zip`。
+1. [下载应用 ZIP](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1/CCF-Countdown-v3.1-macOS-arm64.zip)，或从[下载目录](https://github.com/Kismeu/CCF-DDL/tree/downloads/v3.1)获取 `CCF-Countdown-v3.1-macOS-arm64.zip`。
 2. 解压后将 `CCF会议倒计时.app` 拖到「应用程序」文件夹。升级前先退出旧版。
 3. 打开应用。主页默认跟踪 10 个方向的全部 CCF A 类会议，按截止时间排序。想查看桌面小卡片，勾选窗口右上角的 **桌面卡片**。
 
-发行包采用本地签名，未经 Apple 开发者公证。若 macOS 提示无法验证开发者，可按下方说明从源码构建。要核对安装包，请将 [SHA256SUMS.txt](https://github.com/Kismeu/CCF-Countdown/raw/refs/heads/downloads/v3.1/SHA256SUMS.txt) 与 ZIP 放在同一目录，运行 `shasum -a 256 -c SHA256SUMS.txt`。
+发行包采用本地签名，未经 Apple 开发者公证。若 macOS 提示无法验证开发者，可按下方说明从源码构建。要核对安装包，请将 [SHA256SUMS.txt](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1/SHA256SUMS.txt) 与 ZIP 放在同一目录，运行 `shasum -a 256 -c SHA256SUMS.txt`。
 
 ## A 类会议与每周更新
 
@@ -116,8 +116,8 @@
 需要 Xcode Command Line Tools，项目使用 Swift 6.2 验证过，无第三方运行库依赖。尚未安装工具链时，可在终端运行 `xcode-select --install`。
 
 ```sh
-git clone https://github.com/Kismeu/CCF-Countdown.git
-cd CCF-Countdown
+git clone https://github.com/Kismeu/CCF-DDL.git
+cd CCF-DDL
 ./build.sh
 open "build/CCF会议倒计时.app"
 ```
