@@ -1,0 +1,15 @@
+# 会议投稿倒计时 · macOS 安装包
+
+[查看源码和使用说明](https://github.com/Kismeu/CCF-Countdown/tree/main#readme) · [版本记录](https://github.com/Kismeu/CCF-Countdown/releases)
+
+| 版本 | 适用设备 | 下载 | 校验 |
+| --- | --- | --- | --- |
+| [v3.0](https://github.com/Kismeu/CCF-Countdown/releases/tag/v3.0) | Apple 芯片，macOS 14 或更新版本 | [下载应用 ZIP](https://github.com/Kismeu/CCF-Countdown/raw/refs/heads/downloads/v3.0/CCF-Countdown-v3.0-macOS-arm64.zip) | [SHA256SUMS.txt](v3.0/SHA256SUMS.txt) |
+
+解压后将「CCF会议倒计时.app」拖到「应用程序」文件夹即可。此版本使用本地签名，未经过 Apple 开发者公证。也可以[从源码构建](https://github.com/Kismeu/CCF-Countdown/tree/main#从源码构建)。
+
+安装包与校验文件放在同一目录后，运行以下命令可以核对文件。
+
+```sh
+shasum -a 256 -c SHA256SUMS.txt
+```
