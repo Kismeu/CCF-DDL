@@ -4,6 +4,7 @@
 
 | 版本 | 适用设备 | 下载 | 校验 |
 | --- | --- | --- | --- |
+| [v3.1.2](https://github.com/Kismeu/CCF-DDL/releases/tag/v3.1.2) | Apple 芯片，macOS 14 或更新版本 | [下载应用 ZIP](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1.2/CCF-Countdown-v3.1.2-macOS-arm64.zip) | [SHA256SUMS.txt](v3.1.2/SHA256SUMS.txt) |
 | [v3.1.1](https://github.com/Kismeu/CCF-DDL/releases/tag/v3.1.1) | Apple 芯片，macOS 14 或更新版本 | [下载应用 ZIP](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1.1/CCF-Countdown-v3.1.1-macOS-arm64.zip) | [SHA256SUMS.txt](v3.1.1/SHA256SUMS.txt) |
 | [v3.1](https://github.com/Kismeu/CCF-DDL/releases/tag/v3.1) | Apple 芯片，macOS 14 或更新版本 | [下载应用 ZIP](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1/CCF-Countdown-v3.1-macOS-arm64.zip) | [SHA256SUMS.txt](v3.1/SHA256SUMS.txt) |
 | [v3.0](https://github.com/Kismeu/CCF-DDL/releases/tag/v3.0) | Apple 芯片，macOS 14 或更新版本 | [下载应用 ZIP](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.0/CCF-Countdown-v3.0-macOS-arm64.zip) | [SHA256SUMS.txt](v3.0/SHA256SUMS.txt) |
