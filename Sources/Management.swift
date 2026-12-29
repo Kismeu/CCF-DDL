@@ -3,6 +3,11 @@ import SwiftUI
 
 struct ManagementView: View {
     @ObservedObject var model: CountdownModel
+    @ObservedObject var desktop: DesktopCardController
+    @Environment(\.compactWindow) private var compact
+    @State private var section = 0
+    @State private var subscriptionQuery = ""
+    @State private var stoppedOnly = false
 
     private func binding(_ key: WritableKeyPath<ContentLibrary, Bool>) -> Binding<Bool> {
         Binding(get: { model.library[keyPath: key] },
@@ -17,9 +22,6 @@ struct ManagementView: View {
                 }
             }
         })
-    }
-    private func eventVisibility(_ event: ConferenceDeadline) -> Binding<Bool> {
-        Binding(get: { !model.library.isHidden(event) }, set: { value in model.setAutomatic(event, value) })
     }
     private var myContent: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -110,60 +112,104 @@ struct ManagementView: View {
             }
         }
     }
+    private func subscribe(_ venue: Venue) -> Binding<Bool> {
+        Binding(get: { !model.library.stopped(venue.id) }, set: { include in
+            if include { model.resumeTracking(venue) }
+            else { model.stopTracking(venue) }
+        })
+    }
+
     private var subscription: some View {
-        let future = model.futureEvents
-        return VStack(alignment: .leading, spacing: 12) {
+        let all = model.eligibleConferences
+        let inactive = all.filter { model.library.stopped($0.id) }.count
+        let words = subscriptionQuery.split(whereSeparator: { $0.isWhitespace }).map { CatalogSearch.normalized(String($0)) }
+        let filtered = all.filter { venue in
+            (!stoppedOnly || model.library.stopped(venue.id)) && words.allSatisfy { venue.textIndex.contains($0) }
+        }
+        return VStack(alignment: .leading, spacing: 13) {
             HStack {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("自动订阅").font(.system(size: 15, weight: .semibold))
-                    Text("CCF A · 人工智能").font(.system(size: 12)).foregroundStyle(Paint.muted)
+                    Text("CCF A · " + String(all.count - inactive) + " 个会议 · 每 7 天更新")
+                        .font(.system(size: 11.5)).foregroundStyle(Paint.muted).lineLimit(1)
                 }
                 Spacer()
-                Toggle("显示会议订阅", isOn: binding(\.showFeed))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                    .accessibilityLabel("显示会议订阅").help("关闭后只保留你选中的会议、期刊和自定义内容")
+                Toggle("启用", isOn: binding(\.showFeed))
+                    .toggleStyle(.checkbox).font(.system(size: 13))
+                    .accessibilityLabel("启用 A 类会议自动订阅")
+                    .help("关闭后只保留你单独添加的会议、期刊和自定义内容")
             }
             if model.library.showFeed {
-                HStack(spacing: 16) {
+                AreaGrid(selection: Binding(get: { model.library.activeAreas }, set: { model.setSubscriptionAreas($0) }),
+                         subscription: true)
+                HStack(spacing: compact ? 8 : 14) {
                     Toggle("摘要截止", isOn: binding(\.showAbstracts))
                     Toggle("全文截止", isOn: binding(\.showPapers))
-                    Spacer(minLength: 5)
-                    if !model.library.hidden.isEmpty || !model.library.showAbstracts || !model.library.showPapers {
-                        Button("全部恢复") {
-                            model.update { $0.hidden.removeAll(); $0.showAbstracts = true; $0.showPapers = true }
-                        }
-                        .buttonStyle(.plain).foregroundStyle(Paint.blue).font(.system(size: 12))
+                    Spacer(minLength: 3)
+                    if !model.library.hidden.isEmpty {
+                        Button("恢复隐藏项") { model.update { $0.hidden.removeAll() } }
+                            .buttonStyle(.plain).foregroundStyle(Paint.blue).font(.system(size: 11.5))
+                            .help("仅恢复单独移除的截止时间，已退订的会议不会恢复")
                     }
-                }.toggleStyle(.checkbox).font(.system(size: 13))
-                if future.isEmpty {
-                    Text("订阅里暂时没有新的投稿日期。").font(.system(size: 12)).foregroundStyle(Paint.muted)
+                }.toggleStyle(.checkbox).font(.system(size: 12.5))
+                Rule()
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Paint.soft)
+                    TextField("搜索 A 类会议", text: $subscriptionQuery)
+                        .font(.system(size: 13)).textFieldStyle(.plain)
+                        .accessibilityLabel("搜索 A 类会议")
+                    if !subscriptionQuery.isEmpty {
+                        Button { subscriptionQuery = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Paint.soft)
+                        }.buttonStyle(.plain).help("清除搜索")
+                    }
+                    Toggle("已删除 " + String(inactive), isOn: $stoppedOnly)
+                        .toggleStyle(.checkbox).controlSize(.small).font(.system(size: 12))
+                        .help("仅查看已停止跟踪的会议")
+                }
+                .padding(.horizontal, 9).frame(height: 32)
+                .background(Paint.ash.opacity(0.72), in: RoundedRectangle(cornerRadius: 8))
+                Text("取消勾选会移除该会议的全部轮次。重新勾选即可恢复。")
+                    .font(.system(size: 11.5)).foregroundStyle(Paint.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                if filtered.isEmpty {
+                    Text(stoppedOnly ? "当前范围内没有已删除的会议。" : "没有匹配的会议，请调整方向或关键词。")
+                        .font(.system(size: 12.5)).foregroundStyle(Paint.muted)
+                        .frame(maxWidth: .infinity).padding(.vertical, 18)
                 } else {
-                    VStack(spacing: 0) {
-                        ForEach(future) { event in
-                            let enabled = event.stage == .abstract ? model.library.showAbstracts : model.library.showPapers
-                            HStack(spacing: 10) {
-                                Toggle("显示", isOn: eventVisibility(event))
-                                    .labelsHidden().toggleStyle(.checkbox)
-                                    .accessibilityLabel("显示 " + event.conference + " " + event.shortStage)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(event.conference).font(.system(size: 13, weight: .medium))
-                                    if let round = event.round {
-                                        Text(round).font(.system(size: 11)).foregroundStyle(Paint.muted).lineLimit(1)
+                    LazyVStack(spacing: 0) {
+                        ForEach(filtered) { venue in
+                            let stopped = model.library.stopped(venue.id)
+                            let next = stopped ? nil : venue.milestones.first { $0.date > model.now && model.library.shows($0) }
+                            Toggle(isOn: subscribe(venue)) {
+                                HStack(spacing: 5) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(venue.info.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                                        Text(venue.info.areaLabel).font(.system(size: 11)).foregroundStyle(Paint.muted).lineLimit(1)
                                     }
-                                }
-                                StageBadge(item: .subscribed(event))
-                                Spacer(minLength: 2)
-                                Text(ClockZone.string(event.date, in: model.zone, "M月d日 HH:mm"))
-                                    .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Paint.muted).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    if stopped {
+                                        Text("已停止更新").font(.system(size: 11.5)).foregroundStyle(Paint.muted)
+                                    } else if let next {
+                                        Text(ClockZone.string(next.date, in: model.zone, compact ? "M/d HH:mm" : "M月d日 HH:mm"))
+                                            .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Paint.muted)
+                                    } else {
+                                        Text(venue.milestones.contains { $0.date > model.now } ? "已隐藏" : "待公布")
+                                            .font(.system(size: 11.5)).foregroundStyle(Paint.muted)
+                                    }
+                                }.contentShape(Rectangle())
                             }
-                            .padding(.vertical, 10).disabled(!enabled).opacity(enabled ? 1 : 0.46)
-                            if event.id != future.last?.id { Rule() }
+                            .toggleStyle(.checkbox).frame(height: 50)
+                            .help(venue.info.full).accessibilityLabel("订阅 " + venue.info.title)
+                            .accessibilityIdentifier("subscription-" + venue.id)
+                            if venue.id != filtered.last?.id { Rule() }
                         }
                     }
                 }
             } else {
-                Text("主页只显示手动选择的会议、期刊和自定义内容。")
+                Text("自动订阅已关闭。主页只显示你单独添加的会议、期刊和自定义内容。")
                     .font(.system(size: 12.5)).foregroundStyle(Paint.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -171,31 +217,37 @@ struct ManagementView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("管理内容").font(.system(size: 22, weight: .bold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
+                WindowHeading(title: "管理内容", size: 22)
                 Button("完成") { model.toggleManagement() }.buttonStyle(ActionStyle(primary: true))
                     .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 22).padding(.top, 7).padding(.bottom, 16)
+            }.padding(.horizontal, compact ? 13 : 22).padding(.top, 7).padding(.bottom, 14)
+            Picker("管理分区", selection: $section) {
+                Text("A 类会议").tag(0)
+                Text("我的内容").tag(1)
+                Text("桌面卡片").tag(2)
+            }.pickerStyle(.segmented).labelsHidden()
+                .padding(.horizontal, 14).padding(.bottom, 12)
             Rule()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    pickedVenues
-                    Rule()
-                    myContent
-                    Rule()
-                    subscription
-                }.padding(.horizontal, 22).padding(.vertical, 19)
-            }
+                    switch section {
+                    case 1:
+                        pickedVenues
+                        Rule()
+                        myContent
+                    case 2: DesktopSettings(desktop: desktop)
+                    default: subscription
+                    }
+                }.padding(.horizontal, compact ? 13 : 22).padding(.vertical, 16)
+            }.id(section)
             Rule()
             HStack(spacing: 6) {
                 Image(systemName: "checkmark.circle").foregroundStyle(Paint.teal)
-                Text("修改自动保存，移除后可以重新添加。")
+                Text("修改自动保存")
                 Spacer()
                 Text(model.zoneLabel)
             }.font(.system(size: 11.5)).foregroundStyle(Paint.muted)
-                .padding(.horizontal, 22).frame(height: 43)
+                .padding(.horizontal, compact ? 13 : 22).frame(height: 40)
         }
     }
 }

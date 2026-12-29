@@ -14,6 +14,24 @@ enum Area {
         "HI": "人机交互与普适计算", "MX": "交叉、综合与新兴"
     ]
     static func display(_ code: String) -> String { short[code] ?? code }
+
+    static func sorted(_ codes: Set<String>) -> [String] {
+        ordered.filter(codes.contains)
+    }
+
+    static func summary(_ codes: Set<String>) -> String {
+        let values = sorted(codes)
+        switch values.count {
+        case 0, ordered.count: return "全部方向"
+        case 1: return display(values[0])
+        case 2: return values.joined(separator: " + ")
+        default: return "已选 " + String(values.count) + " 个方向"
+        }
+    }
+
+    static func description(_ codes: Set<String>) -> String {
+        codes.isEmpty ? "全部方向" : sorted(codes).map(display).joined(separator: "、")
+    }
 }
 
 struct VenueInfo: Codable, Identifiable, Equatable {
@@ -85,8 +103,18 @@ struct CatalogIndex {
     let venues: [Venue]
     let byID: [String: Venue]
     let deadlines: [String: ConferenceDeadline]
-    let automatic: [ConferenceDeadline]
-    let automaticIDs: Set<String>
+    private let aEvents: [ConferenceDeadline]
+    let aVenues: [Venue]
+
+    func automatic(in areas: Set<String>) -> [ConferenceDeadline] {
+        if areas.isEmpty || areas.isSuperset(of: Area.ordered) { return aEvents }
+        return aEvents.filter { isAutomatic($0, in: areas) }
+    }
+
+    func isAutomatic(_ event: ConferenceDeadline, in areas: Set<String>) -> Bool {
+        guard let key = event.seriesID, let venue = byID[key], venue.info.rank == "A" else { return false }
+        return areas.isEmpty || !areas.isDisjoint(with: venue.info.areas)
+    }
     let sourceCount: Int
     static let empty = CatalogIndex(venues: [], sourceCount: 0)
     static let endpoint = URL(string: "https://ccfddl.com/conference/allconf.json")!
@@ -95,6 +123,10 @@ struct CatalogIndex {
     init(venues: [Venue], sourceCount: Int) {
         self.venues = venues
         self.sourceCount = sourceCount
+        aVenues = venues.filter { !$0.info.journal && $0.info.rank == "A" }.sorted {
+            if $0.shortKey != $1.shortKey { return $0.shortKey < $1.shortKey }
+            return $0.id < $1.id
+        }
         var lookup = [String:Venue]()
         var dates = [String:ConferenceDeadline]()
         var standard = [ConferenceDeadline]()
@@ -102,13 +134,12 @@ struct CatalogIndex {
             lookup[item.id] = item
             for event in item.milestones {
                 dates[event.id] = event
-                if item.info.rank == "A" && item.info.areas.contains("AI") { standard.append(event) }
+                if item.info.rank == "A" { standard.append(event) }
             }
         }
         byID = lookup
         deadlines = dates
-        automatic = standard.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
-        automaticIDs = Set(standard.map(\.id))
+        aEvents = standard.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
     }
 
     static func resource(_ name: String) -> URL? {
@@ -259,8 +290,8 @@ struct CatalogResult: Identifiable {
 struct CatalogSearch: Hashable {
     var tab: AddTab = .conference
     var query = ""
-    var rank = ""
-    var area = ""
+    var ranks: Set<String> = []
+    var areas: Set<String> = []
     var scope = CatalogScope.any
 
     static func normalized(_ s: String) -> String {
@@ -269,7 +300,7 @@ struct CatalogSearch: Hashable {
         return String(compact.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     }
 
-    var isFiltered: Bool { !query.isEmpty || !rank.isEmpty || !area.isEmpty || scope != .any }
+    var isFiltered: Bool { !query.isEmpty || !ranks.isEmpty || !areas.isEmpty || scope != .any }
 
     func results(_ index: CatalogIndex, now: Date, selected: Set<String>) -> [CatalogResult] {
         if tab == .manual { return [] }
@@ -286,8 +317,8 @@ struct CatalogSearch: Hashable {
         var hits = [CatalogResult]()
         for venue in index.venues {
             let info = venue.info
-            guard info.journal == (tab == .journal), rank.isEmpty || info.rank == rank,
-                  area.isEmpty || info.areas.contains(area) else { continue }
+            guard info.journal == (tab == .journal), ranks.isEmpty || ranks.contains(info.rank),
+                  areas.isEmpty || !areas.isDisjoint(with: info.areas) else { continue }
             if let year, !venue.years.contains(year) { continue }
             var score = 0
             if filtering {

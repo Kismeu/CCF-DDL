@@ -184,6 +184,20 @@ enum DisplayEntry: Identifiable {
         case .catalog(let row): return row.badge
         }
     }
+    var milestone: ConferenceDeadline? {
+        switch self {
+        case .subscribed(let event): return event
+        case .catalog(let row): return row.event
+        case .personal: return nil
+        }
+    }
+    var seriesID: String? {
+        switch self {
+        case .subscribed(let event): return event.seriesID
+        case .catalog(let row): return row.info.journal ? nil : row.info.id
+        case .personal: return nil
+        }
+    }
     var url: URL? {
         let value: URL?
         switch self {
@@ -206,9 +220,30 @@ struct ContentLibrary: Codable, Equatable {
     var hidden = Set<String>()
     // Optional for reading v2 user libraries without modifying the original file.
     var catalogPicks: [CatalogPick]? = nil
+    // Missing in earlier libraries. A subscription always has at least one subject.
+    var subscriptionAreas: Set<String>? = nil
+    var stoppedConferences: Set<String>? = nil
+    var activeAreas: Set<String> {
+        let chosen = (subscriptionAreas ?? []).intersection(Area.ordered)
+        return chosen.isEmpty ? Set(Area.ordered) : chosen
+    }
+
+    func stopped(_ id: String) -> Bool { stoppedConferences?.contains(id) == true }
+
+    mutating func stopConference(_ id: String) {
+        var removed = stoppedConferences ?? []
+        removed.insert(id)
+        stoppedConferences = removed
+        selected.removeAll { $0.info.id == id }
+    }
+
+    mutating func resumeConference(_ id: String) {
+        stoppedConferences?.remove(id)
+    }
 
     func shows(_ event: ConferenceDeadline) -> Bool {
-        showFeed && (event.stage == .abstract ? showAbstracts : showPapers) && !isHidden(event)
+        showFeed && !stopped(event.seriesID ?? "") &&
+        (event.stage == .abstract ? showAbstracts : showPapers) && !isHidden(event)
     }
 
     func isHidden(_ event: ConferenceDeadline) -> Bool { hidden.contains(event.displayKey) || hidden.contains("id:" + event.id) }

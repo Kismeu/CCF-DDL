@@ -5,14 +5,13 @@ struct AddView: View {
     @ObservedObject var model: CountdownModel
     @ObservedObject var session: AddSession
     @FocusState private var searching: Bool
+    @Environment(\.shortWindow) private var shortWindow
 
     private var conference: Bool { session.filter.tab == .conference }
     private var header: some View {
         VStack(spacing: 15) {
             HStack {
-                Text("添加到主页").font(.system(size: 21, weight: .bold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
+                WindowHeading(title: "添加到主页", size: 21)
                 if session.filter.tab != .manual {
                     Button("完成") { model.finishAdding() }
                         .buttonStyle(ActionStyle(primary: true))
@@ -64,41 +63,41 @@ struct AddView: View {
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(searching ? Paint.blue.opacity(0.7) : Paint.line, lineWidth: searching ? 1.4 : 1))
     }
 
-    private var filters: some View {
-        HStack(spacing: 9) {
-            FilterMenu(title: session.filter.rank.isEmpty ? "全部等级" : session.filter.rank == "N" ? "未分级" : "CCF " + session.filter.rank,
-                       highlighted: !session.filter.rank.isEmpty) {
-                menuOption("全部等级", selected: session.filter.rank.isEmpty) { session.filter.rank = "" }
-                ForEach(conference ? ["A","B","C","N"] : ["A","B","C"], id: \.self) { grade in
-                    menuOption(grade == "N" ? "未分级" : "CCF " + grade, selected: grade == session.filter.rank) { session.filter.rank = grade }
-                }
-            }
-            FilterMenu(title: session.filter.area.isEmpty ? "全部方向" : Area.display(session.filter.area),
-                       highlighted: !session.filter.area.isEmpty) {
-                menuOption("全部方向", selected: session.filter.area.isEmpty) { session.filter.area = "" }
-                ForEach(Area.ordered, id: \.self) { area in
-                    menuOption((Area.names[area] ?? area) + "（" + area + "）", selected: session.filter.area == area) { session.filter.area = area }
-                }
-            }
-            FilterMenu(title: session.filter.scope.rawValue, highlighted: session.filter.scope != .any) {
-                let choices: [CatalogScope] = conference ? CatalogScope.allCases : [.any, .saved, .available]
-                ForEach(choices) { state in
-                    menuOption(state.rawValue, selected: session.filter.scope == state) { session.filter.scope = state }
-                }
-            }
-            if session.filter.isFiltered {
-                Button("重置") { session.reset(); searching = true }
-                    .font(.system(size: 12)).buttonStyle(.plain).foregroundStyle(Paint.blue)
-                    .help("清除关键词及筛选条件")
-            }
-            Spacer(minLength: 0)
-        }.frame(height: 27)
+    private func checkedRank(_ rank: String) -> Binding<Bool> {
+        Binding(get: { session.filter.ranks.contains(rank) }, set: { checked in
+            var next = session.filter.ranks
+            if checked { next.insert(rank) } else { next.remove(rank) }
+            session.chooseRanks(next)
+        })
     }
 
-    private func menuOption(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            if selected { Label(title, systemImage: "checkmark") }
-            else { Text(title) }
+    private var filters: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 16) {
+                Text("CCF 等级").font(.system(size: 12, weight: .semibold)).foregroundStyle(Paint.ink)
+                ForEach(conference ? ["A", "B", "C", "N"] : ["A", "B", "C"], id: \.self) { rank in
+                    Toggle(rank == "N" ? "未分级" : rank, isOn: checkedRank(rank))
+                        .toggleStyle(.checkbox).controlSize(.small)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .accessibilityLabel(rank == "N" ? "未分级" : "CCF " + rank)
+                        .accessibilityIdentifier("rank-" + rank)
+                }
+                Spacer(minLength: 0)
+                Button("重置筛选") { session.reset(); searching = true }
+                    .font(.system(size: 12)).buttonStyle(.plain)
+                    .foregroundStyle(session.filter.isFiltered ? Paint.blue : Paint.soft)
+                    .disabled(!session.filter.isFiltered).help("清除关键词及全部筛选条件")
+            }.frame(height: 21)
+            AreaGrid(selection: Binding(get: { session.filter.areas }, set: { session.chooseAreas($0) }))
+                .fixedSize(horizontal: false, vertical: true)
+            let choices: [CatalogScope] = conference ? CatalogScope.allCases : [.any, .saved, .available]
+            Picker("投稿状态", selection: $session.filter.scope) {
+                ForEach(choices) { state in
+                    Text(state == .any ? "全部" : state.rawValue).tag(state)
+                }
+            }
+            .labelsHidden().pickerStyle(.segmented).controlSize(.regular)
+            .frame(maxWidth: .infinity).accessibilityLabel("投稿状态")
         }
     }
 
@@ -108,29 +107,34 @@ struct AddView: View {
         return VStack(spacing: 0) {
             VStack(spacing: 10) {
                 queryField
-                filters
+                if !shortWindow { filters }
             }.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 11)
             Rule()
             if let issue = model.storageIssue { StatusLine(text: issue, warning: true) }
             if let issue = model.feedIssue, conference { StatusLine(text: issue, warning: true) }
-            if rows.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 29, weight: .light)).foregroundStyle(Paint.soft)
-                    Text(conference ? "没有符合条件的会议" : "没有符合条件的期刊").font(.system(size: 15, weight: .semibold))
-                    Text("试试其他简称，或放宽筛选条件。").font(.system(size: 12.5)).foregroundStyle(Paint.muted)
-                    Button("清除筛选") { session.reset(); searching = true }.buttonStyle(ActionStyle())
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(rows) { row in
-                            CatalogRow(result: row, model: model, session: session, selection: selection)
-                            if row.id != rows.last?.id { Rule() }
-                        }
-                    }.padding(.horizontal, 22)
+            ScrollView {
+                VStack(spacing: 0) {
+                    if shortWindow {
+                        filters.padding(.horizontal, 22).padding(.vertical, 11)
+                        Rule()
+                    }
+                    if rows.isEmpty {
+                        VStack(spacing: 12) {
+                            Image(systemName: "magnifyingglass").font(.system(size: 29, weight: .light)).foregroundStyle(Paint.soft)
+                            Text(conference ? "没有符合条件的会议" : "没有符合条件的期刊").font(.system(size: 15, weight: .semibold))
+                            Text("试试其他简称，或放宽筛选条件。").font(.system(size: 12.5)).foregroundStyle(Paint.muted)
+                            Button("清除筛选") { session.reset(); searching = true }.buttonStyle(ActionStyle())
+                        }.frame(maxWidth: .infinity).padding(.vertical, 24)
+                    } else {
+                        LazyVStack(spacing: 0) {
+                            ForEach(rows) { row in
+                                CatalogRow(result: row, model: model, session: session, selection: selection)
+                                if row.id != rows.last?.id { Rule() }
+                            }
+                        }.padding(.horizontal, 22)
+                    }
                 }
-                .id(session.filter)
-            }
+            }.id(session.filter)
             Rule()
             HStack(spacing: 6) {
                 if let message = session.message {
@@ -139,7 +143,7 @@ struct AddView: View {
                 } else {
                     Text(String(rows.count) + (conference ? " 个会议" : " 种期刊")).fontWeight(.medium)
                     Text("·")
-                    Text(conference ? model.zoneLabel + "  ·  按最近截止时间排序" : "无统一截止日期，可在主页设置个人目标")
+                    Text(conference ? model.zoneLabel + "  ·  按最近截止时间排序" : "可在主页设置期刊投稿目标")
                         .lineLimit(1).minimumScaleFactor(0.9)
                 }
                 Spacer(minLength: 4)
@@ -168,10 +172,13 @@ struct AddView: View {
         VStack(spacing: 0) {
             header.padding(.horizontal, 22).padding(.top, 18)
             if session.filter.tab == .manual {
-                EditorForm(model: model, draft: $session.draft, embedded: true)
+                ScrollView {
+                    EditorForm(model: model, draft: $session.draft, embedded: true)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                }
             } else { browser }
         }
-        .frame(width: 554, height: 574, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.white).foregroundStyle(Paint.ink)
         .tint(Paint.blue).preferredColorScheme(.light).environment(\.colorScheme, .light)
         .onAppear { searching = session.filter.tab != .manual }
@@ -189,23 +196,8 @@ struct AddView: View {
     }
 }
 
-private struct FilterMenu<Content: View>: View {
-    let title: String
-    let highlighted: Bool
-    @ViewBuilder var content: () -> Content
-    var body: some View {
-        Menu(content: content) {
-            Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-        }
-        .menuStyle(.borderlessButton).menuIndicator(.visible)
-        .tint(highlighted ? Paint.blue : Paint.ink)
-        .fixedSize().padding(.leading, 9).padding(.trailing, 6).frame(height: 27)
-        .background(highlighted ? Paint.blue.opacity(0.09) : Paint.ash, in: RoundedRectangle(cornerRadius: 7))
-        .accessibilityLabel(title)
-    }
-}
-
 struct CatalogRow: View {
+    @Environment(\.rowSpacing) private var rowSpacing
     let result: CatalogResult
     @ObservedObject var model: CountdownModel
     @ObservedObject var session: AddSession
@@ -273,8 +265,16 @@ struct CatalogRow: View {
                     Text(fullTitle)
                         .font(.system(size: 12)).foregroundStyle(Paint.muted)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true).help(info.full)
-                    if result.dates.isEmpty && !info.journal {
-                        Text(result.venue.milestones.isEmpty ? "暂未收录投稿日期，可先关注" : "暂无新投稿日期，关注后自动跟进").font(.system(size: 11.5)).foregroundStyle(Paint.muted)
+                    if !info.journal && model.library.stopped(info.id) {
+                        HStack(spacing: 7) {
+                            Text("已停止自动更新").foregroundStyle(Paint.muted)
+                            if model.library.showFeed && !model.library.activeAreas.isDisjoint(with: info.areas) {
+                                Button("恢复整场订阅") { model.resumeTracking(result.venue) }.buttonStyle(.plain).foregroundStyle(Paint.blue)
+                            }
+                        }.font(.system(size: 11.5))
+                    } else if result.dates.isEmpty && !info.journal {
+                        Text(selection.contains(info.id) ? "待公布 · 已关注" : "暂无新投稿日期，可先关注")
+                            .font(.system(size: 11.5)).foregroundStyle(Paint.muted)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if result.dates.isEmpty { action() }
@@ -294,7 +294,7 @@ struct CatalogRow: View {
             }
             let count = expanded ? result.dates.count : min(result.dates.count, 2)
             ForEach(result.dates.prefix(count)) { event in dateRow(event) }
-        }.padding(.vertical, 14)
+        }.padding(.vertical, rowSpacing)
     }
 }
 

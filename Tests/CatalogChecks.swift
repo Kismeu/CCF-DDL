@@ -29,7 +29,65 @@ import AppKit
         try expect(db.sourceCount == 391 && db.venues.count == 732 && db.byID.count == 732, "391 live conference series plus official-only listings")
         try expect(db.venues.filter { $0.info.journal }.count == 291, "295 subject entries deduplicated to 291 journals")
         try expect(db.deadlines.values.filter { $0.date > now }.count == 185, "all published future abstract and paper timestamps")
-        try expect(db.automatic.count == 103 && model.futureEvents.count == 5, "original AI subscription intact")
+        try expect(model.months == 0 && model.library.activeAreas == Set(Area.ordered), "default range includes every subject")
+        try expect(model.followedConferences.count == 58 && db.aVenues.count == 58, "all 58 CCF A conference series followed")
+        let initial = model.entries
+        let activeSeries = Set(initial.compactMap(\.seriesID))
+        try expect(activeSeries == Set(db.aVenues.map(\.id)), "every A series has an on-home date or pending card")
+        try expect(initial.filter({ $0.date != nil }).count == 50 && initial.filter({ $0.date == nil }).count == 36, "dated milestones followed by 36 pending conferences")
+        try expect(initial.compactMap(\.date) == initial.compactMap(\.date).sorted(), "homepage deadlines are in chronological order")
+        try expect(initial.suffix(36).allSatisfy { $0.badge == "待公布" }, "no fabricated dates for the pending section")
+        try expect(Set(initial.map(\.id)).count == initial.count, "no duplicate entries after default subscription change")
+        try expect(!initial.contains { $0.seriesID == "SC/fse" } && initial.contains { $0.seriesID == "SE/fse" }, "do not subscribe to unrelated namesakes")
+        let sevenDays: TimeInterval = 7 * 24 * 3600
+        try expect(!UpdateSchedule.due(at: now.addingTimeInterval(sevenDays-1), lastSuccess:now, lastAttempt:nil, bundledOnly:false), "no auto refresh one second before seven days")
+        try expect(UpdateSchedule.due(at: now.addingTimeInterval(sevenDays), lastSuccess:now,lastAttempt:nil,bundledOnly:false), "due at seven full days")
+        try expect(UpdateSchedule.due(at: now.addingTimeInterval(8*86400),lastSuccess:now,lastAttempt:nil,bundledOnly:false), "catch up after being offline")
+        try expect(UpdateSchedule.due(at:now,lastSuccess:nil,lastAttempt:nil,bundledOnly:true), "initial launch fetches dates")
+        try expect(!UpdateSchedule.due(at:now,lastSuccess:nil,lastAttempt:now.addingTimeInterval(-1800),bundledOnly:true), "do not retry a failed update on every tick")
+        try expect(UpdateSchedule.due(at:now,lastSuccess:nil,lastAttempt:now.addingTimeInterval(-3600),bundledOnly:true), "hourly retry on failed update")
+        let ml = db.byID["AI/icml"]!
+        try expect(model.stopTracking(ml), "unsubscribe conference")
+        try expect(model.followedConferences.count == 57 && !model.entries.contains { $0.seriesID == ml.id }, "all stages disappear on unsubscribe")
+        try expect(!model.selectedIDs.contains(where: { $0.hasPrefix("AI/icml|") }), "all stages are deselected")
+        let inactive = CountdownModel(store:store,defaults:defaults,live:false,now:now)
+        try expect(inactive.library.stopped(ml.id) && !inactive.entries.contains { $0.seriesID == ml.id }, "unsubscription saved to disk")
+        inactive.setSubscriptionAreas(["DB"])
+        inactive.setSubscriptionAreas(Set(Area.ordered))
+        inactive.update { $0.showFeed = false }
+        inactive.update { $0.showFeed = true; $0.hidden.removeAll() }
+        try expect(!inactive.entries.contains { $0.seriesID == ml.id }, "area, feed or hidden-stage reset cannot resubscribe muted series")
+        let fixture = try Data(contentsOf:storeFixture("allconf"))
+        var generated = try JSONSerialization.jsonObject(with:fixture) as! [[String:Any]]
+        let index = generated.firstIndex { $0["conference_key"] as? String == ml.id }!
+        var editions = generated[index]["confs"] as! [[String:Any]]
+        var replacement = editions.last!
+        replacement["timeline"] = [["deadline": "2027-03-23 23:59:59"]]
+        editions[editions.count-1] = replacement
+        replacement["year"] = 2028
+        replacement["id"] = "icml28"
+        replacement["timeline"] = [["deadline":"2028-01-21 23:59:59"]]
+        editions.append(replacement)
+        generated[index]["confs"] = editions
+        try JSONSerialization.data(withJSONObject:generated).write(to:store.catalogURL)
+        let afterChange = CountdownModel(store:store,defaults:defaults,live:false,now:now)
+        try expect(afterChange.catalog.byID[ml.id]!.upcoming(now).count == 2, "postponed deadline and next edition in refreshed catalog")
+        try expect(!afterChange.futureEvents.contains { $0.seriesID == ml.id } && !afterChange.entries.contains { $0.seriesID == ml.id }, "postponement and new edition cannot restore a deleted conference")
+        try expect(afterChange.resumeTracking(ml) && afterChange.entries.filter { $0.seriesID == ml.id }.count == 2, "manual restore follows the revised schedule")
+        try FileManager.default.removeItem(at:store.catalogURL)
+        try expect(model.resumeTracking(ml), "restore subscription on the baseline model")
+        let pending = db.byID["AI/cvpr"]!
+        try expect(model.selectedIDs.contains(pending.id), "default watch covers pending A venues")
+        try expect(model.remove(CatalogSelection(venue:pending,event:nil)) && model.library.stopped(pending.id), "remove undated conference stops the whole series")
+        try expect(model.resumeTracking(pending) && model.entries.contains { $0.seriesID == pending.id }, "resume undated watch")
+        let one = ml.upcoming(now).first!
+        model.hide(.subscribed(one))
+        try expect(!model.library.stopped(ml.id) && model.entries.filter { $0.seriesID == ml.id }.count == 1, "single-stage removal preserves other stages")
+        model.setAutomatic(one,true)
+        model.months = 3
+        try expect(!model.entries.contains { $0.date == nil } && !model.entries.contains { $0.date ?? now > now.addingTimeInterval(100 * 86400) }, "three month filter suppresses auto pending and distant items")
+        model.setSubscriptionAreas(["AI"])
+        try expect(db.automatic(in: ["AI"]).count == 103 && model.futureEvents.count == 5, "original AI subscription intact")
         try expect(db.venues.filter { $0.info.journal }.allSatisfy { $0.milestones.isEmpty }, "no synthetic journal dates")
         let all = db.venues.filter { !$0.info.journal }
         try expect(all.count == 441 && Set(all.map(\.id)).count == 441, "unique conference identities")
@@ -40,7 +98,7 @@ import AppKit
         try expect(Set(prior.map(\.displayKey)) == Set(model.futureEvents.map(\.displayKey)), "legacy hidden keys compatible")
         try expect(Set(prior.map(\.date)) == Set(model.futureEvents.map(\.date)), "old and new deadline feeds agree")
         func search(_ words: String, tab: AddTab = .conference, rank: String = "", area: String = "", scope: CatalogScope = .any, selected: Set<String> = []) -> [CatalogResult] {
-            CatalogSearch(tab: tab, query: words, rank: rank, area: area, scope: scope).results(db, now: now, selected: selected)
+            CatalogSearch(tab: tab, query: words, ranks: rank.isEmpty ? [] : [rank], areas: area.isEmpty ? [] : [area], scope: scope).results(db, now: now, selected: selected)
         }
         try expect(search("FSE").prefix(2).map { $0.venue.info.areas[0] }.sorted() == ["SC","SE"], "disambiguate same short names")
         try expect(search("IJCAI 2027").first?.dates.count == 2 && search("IJCAI 2027").first?.venue.info.rank == "B", "current CCF grade, two stages")
@@ -71,6 +129,62 @@ import AppKit
         session.filter.query = "TPAMI"
         session.setTab(.conference)
         try expect(session.filter.query == "ICML", "per-tab search state")
+        let rankMix = CatalogSearch(ranks: ["A","B"], areas: ["AI","DB"]).results(db,now:now,selected:[])
+        try expect(Set(rankMix.map { $0.venue.info.rank }) == ["A","B"] && rankMix.allSatisfy { !Set($0.venue.info.areas).isDisjoint(with:["AI","DB"]) }, "multiple checked ranks AND multiple directions")
+        let multi = CatalogSearch(areas: ["DB", "AI"])
+        let combined = multi.results(db, now: now, selected: [])
+        let union = Set(search("",area:"AI").map(\.id) + search("",area:"DB").map(\.id))
+        try expect(Set(combined.map(\.id)) == union && combined.count == union.count, "multi-select returns the union without duplicates")
+        let scheduled = CatalogSearch(ranks: ["A"], areas: ["AI","DB","CG"], scope: .scheduled).results(db, now: now, selected: [])
+        try expect(scheduled.allSatisfy { $0.venue.info.rank == "A" && !$0.dates.isEmpty && !Set($0.venue.info.areas).isDisjoint(with: ["AI","DB","CG"]) }, "compound rank, status, and area filters")
+        try expect(scheduled.contains { $0.id == "AI/icml" } && scheduled.contains { $0.id == "DB/sigmod" }, "dates from two disciplines included")
+        let journals = CatalogSearch(tab: .journal, query: "DKE", areas: ["AI", "DB"]).results(db, now: now, selected: [])
+        try expect(journals.filter { $0.venue.info.title == "DKE" }.count == 1, "single copy of a journal matching multiple selected areas")
+        let everything = CatalogSearch(areas: Set(Area.ordered)).results(db, now: now, selected: [])
+        try expect(everything.map(\.id) == search("").map(\.id), "all subjects equal unrestricted results in the same order")
+        try expect(Area.summary(["DB","AI"]) == "AI + DB", "stable filter summary")
+        try expect(Area.summary([]) == "全部方向" && Area.summary(Set(Area.ordered)) == "全部方向", "unrestricted labels")
+        try expect(Area.description(["DB", "AI"]) == "人工智能、数据库与检索", "readable direction names")
+        model.openAdd()
+        model.adding?.chooseAreas(["DB", "AI", "UNKNOWN"])
+        model.adding?.chooseRanks(["A","C","N","UNKNOWN"])
+        model.adding?.setTab(.journal)
+        try expect(model.adding?.filter.areas.isEmpty == true, "journal choices start independent of conference choices")
+        model.adding?.chooseAreas(["HI","CG"])
+        model.adding?.chooseRanks(["A","B","N"])
+        try expect(model.adding?.filter.ranks == ["A","B"], "journal filter ignores the unranked category")
+        model.adding?.setTab(.conference)
+        try expect(model.adding?.filter.areas == ["AI","DB"], "return to selected areas and discard invalid codes")
+        model.finishAdding()
+        let reloaded = CountdownModel(store: store, defaults: defaults, live:false, now:now)
+        reloaded.openAdd(.journal)
+        try expect(reloaded.adding?.filter.areas == ["HI","CG"], "journal areas persist across relaunch")
+        reloaded.adding?.setTab(.conference)
+        try expect(reloaded.adding?.filter.areas == ["AI","DB"], "conference areas persist across relaunch")
+        try expect(reloaded.adding?.filter.ranks == ["A","C","N"], "rank filters persist independently")
+        reloaded.finishAdding()
+        reloaded.browseVenue("AI/icml", fallback: "ICML")
+        try expect(reloaded.adding?.filter.areas == ["AI"], "deep link narrows search temporarily")
+        reloaded.finishAdding()
+        reloaded.openAdd()
+        try expect(reloaded.adding?.filter.areas == ["AI","DB"], "deep link did not overwrite saved filters")
+        reloaded.adding?.reset()
+        reloaded.finishAdding()
+        reloaded.openAdd()
+        try expect(reloaded.adding?.filter.areas.isEmpty == true && reloaded.adding?.filter.ranks.isEmpty == true, "reset persisted")
+        reloaded.finishAdding()
+        try expect(model.library.activeAreas == ["AI"], "explicit AI-only subscription respects prior active stages")
+        let baseline = model.entries.map(\.id)
+        model.setSubscriptionAreas(["AI","DB"])
+        try expect(model.entries.count > baseline.count && model.entries.contains { $0.title.hasPrefix("VLDB") }, "CCF A subscription supports multiple research areas")
+        let subscribedIDs = model.selectedIDs
+        try expect(subscribedIDs.contains(where: { $0.hasPrefix("DB/sigmod") }) && subscribedIDs.contains(where: { $0.hasPrefix("AI/icml") }), "auto-subscription applies across selected directions")
+        try expect(!subscribedIDs.contains(where: { $0.hasPrefix("AI/ijcai") }), "a B conference never joins A subscription")
+        try expect(try store.read().activeAreas == ["AI","DB"], "subscription areas persisted")
+        model.setSubscriptionAreas([])
+        try expect(model.library.activeAreas == ["AI","DB"], "cannot accidentally select an empty subscription")
+        model.setSubscriptionAreas(["AI"])
+        try expect(model.entries.map(\.id) == baseline, "restoring original topics returns the original dashboard")
         let target = search("IJCAI").first!
         let abstract = CatalogSelection(venue: target.venue, event: target.dates[0])
         let paper = CatalogSelection(venue: target.venue, event: target.dates[1])
@@ -114,6 +228,7 @@ import AppKit
         try expect(model.remove(journal) && !model.selectedIDs.contains(jr.id), "delete journal")
         let cvpr = search("CVPR").first!.venue
         let watch = CatalogSelection(venue: cvpr, event: nil)
+        try expect(model.stopTracking(cvpr) && !model.selectedIDs.contains(cvpr.id), "unsubscribe default pending before choosing it individually")
         try expect(model.add(watch) && model.entries.contains { $0.title == "CVPR" && $0.badge == "待公布" }, "watch without a deadline")
         let watcher = model.library.selected.first { $0.id == cvpr.id }!
         var published = target.dates[0]

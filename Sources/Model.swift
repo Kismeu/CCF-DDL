@@ -11,9 +11,37 @@ import Foundation
     @Published var focusRequest = 0
     private var byTab = [AddTab: CatalogSearch]()
 
-    init(tab: AddTab, zone: String, now: Date) {
-        filter = CatalogSearch(tab: tab)
+    private let preferences: UserDefaults?
+    private static func preferenceKey(_ tab: AddTab) -> String {
+        tab == .journal ? "catalog.journal" : "catalog.conference"
+    }
+
+    init(tab: AddTab, zone: String, now: Date, preferences: UserDefaults? = nil) {
+        self.preferences = preferences
+        for kind in [AddTab.conference, .journal] {
+            let saved = preferences?.stringArray(forKey: Self.preferenceKey(kind) + ".areas") ?? []
+            let ranks = preferences?.stringArray(forKey: Self.preferenceKey(kind) + ".ranks") ?? []
+            let allowed = kind == .journal ? ["A","B","C"] : ["A","B","C","N"]
+            byTab[kind] = CatalogSearch(tab: kind, ranks: Set(ranks).intersection(allowed),
+                                       areas: Set(saved).intersection(Area.ordered))
+        }
+        filter = byTab[tab] ?? CatalogSearch(tab: tab)
         draft = ItemDraft(defaultZone: zone, now: now)
+    }
+
+    // Save only deliberate filter changes. Opening a particular meeting from
+    // the home window can temporarily narrow the search, without losing the selection.
+    func chooseAreas(_ codes: Set<String>) {
+        guard filter.tab != .manual else { return }
+        filter.areas = codes.intersection(Area.ordered)
+        preferences?.set(Area.sorted(filter.areas), forKey: Self.preferenceKey(filter.tab) + ".areas")
+    }
+
+    func chooseRanks(_ ranks: Set<String>) {
+        guard filter.tab != .manual else { return }
+        let allowed = filter.tab == .journal ? ["A","B","C"] : ["A","B","C","N"]
+        filter.ranks = ranks.intersection(allowed)
+        preferences?.set(filter.ranks.sorted(), forKey: Self.preferenceKey(filter.tab) + ".ranks")
     }
 
     func setTab(_ tab: AddTab) {
@@ -25,9 +53,20 @@ import Foundation
     }
 
     func reset() {
+        chooseAreas([])
+        chooseRanks([])
         filter = CatalogSearch(tab: filter.tab)
         expanded = []
         message = nil
+    }
+}
+
+enum UpdateSchedule {
+    static let week: TimeInterval = 7 * 24 * 60 * 60
+    static func due(at now: Date, lastSuccess: Date?, lastAttempt: Date?, bundledOnly: Bool) -> Bool {
+        if let attempt = lastAttempt, (0..<3600).contains(now.timeIntervalSince(attempt)) { return false }
+        if !bundledOnly, let success = lastSuccess, (0..<week).contains(now.timeIntervalSince(success)) { return false }
+        return true
     }
 }
 
@@ -43,12 +82,15 @@ final class CountdownModel: ObservableObject {
     @Published private(set) var storageIssue: String?
     @Published var managing = false
     @Published var editor: ItemDraft?
-    @Published var adding: AddSession?
+    @Published var adding: AddSession? {
+        didSet { onDirectoryChange?(adding) }
+    }
+    var onDirectoryChange: ((AddSession?) -> Void)?
     @Published var goalEditor: CatalogPick?
     @Published var pendingDelete: PersonalItem?
     @Published var notice: String?
     @Published var revealEntryID: String?
-    @Published var months: Int { didSet { defaults.set(months, forKey: "months") } }
+    @Published var months: Int { didSet { defaults.set(months, forKey: "homeRange31") } }
     @Published var zoneID: String { didSet { defaults.set(zoneID, forKey: "timezone") } }
 
     private let store: LocalStore
@@ -64,14 +106,87 @@ final class CountdownModel: ObservableObject {
 
     var zone: TimeZone { ClockZone.resolve(zoneID) }
     var zoneLabel: String { ClockZone.label(zoneID) }
-    var events: [ConferenceDeadline] { catalog.sourceCount > 0 ? catalog.automatic : legacy }
+    var eligibleConferences: [Venue] {
+        let areas = library.activeAreas
+        return catalog.aVenues.filter { !areas.isDisjoint(with: $0.info.areas) }
+    }
+    var followedConferences: [Venue] {
+        guard library.showFeed else { return [] }
+        return eligibleConferences.filter { !library.stopped($0.id) }
+    }
+    var activeCalendar: Bool {
+        hasUpdates(in: library)
+    }
+    private func hasUpdates(in content: ContentLibrary) -> Bool {
+        if content.selected.contains(where: { !$0.info.journal }) { return true }
+        guard content.showFeed else { return false }
+        let areas = content.activeAreas
+        return catalog.aVenues.contains { !areas.isDisjoint(with: $0.info.areas) && !content.stopped($0.id) }
+    }
+    var events: [ConferenceDeadline] {
+        let areas = library.activeAreas
+        if catalog.sourceCount == 0 { return areas.contains("AI") ? legacy.filter { !library.stopped($0.seriesID ?? "") } : [] }
+        return catalog.automatic(in: areas).filter { !library.stopped($0.seriesID ?? "") }
+    }
+
+    // Unpublished dates are represented once per series, below dated events.
+    // A user who hides one stage does not get an extra undated row in its place.
+    var waitingConferences: [Venue] {
+        let dated = Set(futureEvents.compactMap(\.seriesID))
+        return followedConferences.filter { !dated.contains($0.id) }
+    }
+
+    func isSubscribed(_ venue: Venue) -> Bool {
+        library.showFeed && venue.info.rank == "A" && !venue.info.journal &&
+            !library.activeAreas.isDisjoint(with: venue.info.areas) && !library.stopped(venue.id)
+    }
+
+    @discardableResult func stopTracking(_ venue: Venue) -> Bool {
+        guard !venue.info.journal, update({ $0.stopConference(venue.id) }) else { return false }
+        let message = "已停止跟踪 " + venue.info.title + "，可在「管理」中重新勾选。"
+        notice = message
+        adding?.message = message
+        lastAddition = nil
+        return true
+    }
+
+    @discardableResult func resumeTracking(_ venue: Venue) -> Bool {
+        guard !venue.info.journal, update({ settings in
+            settings.resumeConference(venue.id)
+            for event in venue.milestones {
+                settings.hidden.remove(event.displayKey)
+                settings.hidden.remove("id:" + event.id)
+            }
+        }) else { return false }
+        notice = nil
+        adding?.message = "已恢复 " + venue.info.title + " 的自动订阅"
+        return true
+    }
+
+    func setSubscriptionAreas(_ areas: Set<String>) {
+        let chosen = areas.intersection(Area.ordered)
+        guard !chosen.isEmpty else { return }
+        update { $0.subscriptionAreas = chosen }
+    }
     var picks: [ResolvedPick] { library.selected.map { $0.resolve(in: catalog, at: now) } }
     var entries: [DisplayEntry] {
-        library.entries(events: events, now: now, months: months, zone: zone, picks: picks)
+        let chosen = picks
+        let active = events
+        var result = library.entries(events: active, now: now, months: months, zone: zone, picks: chosen)
+        if months == 0 && library.showFeed {
+            let alreadyVisible = Set(result.compactMap(\.seriesID))
+            let dated = Set(active.lazy.filter { $0.date > self.now }.compactMap(\.seriesID))
+            for venue in followedConferences where !alreadyVisible.contains(venue.id) && !dated.contains(venue.id) {
+                let record = CatalogPick(venue: venue)
+                result.append(.catalog(ResolvedPick(saved: record, info: venue.info, event: nil, now: now)))
+            }
+        }
+        return result
     }
     var futureEvents: [ConferenceDeadline] { events.filter { $0.date > now } }
     var selectedIDs: Set<String> {
         var selected = Set(futureEvents.filter { library.shows($0) }.map(\.id))
+        if months == 0 { selected.formUnion(waitingConferences.map(\.id)) }
         for row in picks where !row.expired {
             if let event = row.event { selected.insert(event.id) }
             else if row.saved.original == nil { selected.insert(row.info.id) }
@@ -92,8 +207,10 @@ final class CountdownModel: ObservableObject {
         self.defaults = defaults
         self.live = live
         self.now = now
-        let value = defaults.object(forKey: "months") as? Int
-        months = value.flatMap { [0, 3, 6].contains($0) ? $0 : nil } ?? 6
+        // The new dashboard starts with every A conference, including those
+        // awaiting dates. Keep the old range key untouched for rollback.
+        let value = defaults.object(forKey: "homeRange31") as? Int
+        months = value.flatMap { [0, 3, 6].contains($0) ? $0 : nil } ?? 0
         let storedZone = defaults.string(forKey: "timezone") ?? ClockZone.beijing
         zoneID = storedZone == ClockZone.system || TimeZone(identifier: storedZone) != nil ? storedZone : ClockZone.beijing
         do { library = try store.read() }
@@ -116,7 +233,13 @@ final class CountdownModel: ObservableObject {
                 if let data = try? Data(contentsOf: url),
                    let saved = try? JSONDecoder().decode(CachedFeed.self, from: data),
                    let parsed = try? DeadlineParser.parse(saved.text) {
-                    legacy = parsed
+                    legacy = parsed.map { event in
+                        var row = event
+                        row.seriesID = catalog.aVenues.first {
+                            $0.info.areas.contains("AI") && event.conference.hasPrefix($0.info.title + " ")
+                        }?.id
+                        return row
+                    }
                     break
                 }
             }
@@ -167,9 +290,8 @@ final class CountdownModel: ObservableObject {
     }
 
     func refreshIfNeeded() {
-        guard live, library.needsCalendar, !loading else { return }
-        if let attempt = lastAttempt, (0..<3600).contains(now.timeIntervalSince(attempt)) { return }
-        if !seedOnly, let lastUpdated, (0..<86400).contains(now.timeIntervalSince(lastUpdated)) { return }
+        guard live, activeCalendar, !loading,
+              UpdateSchedule.due(at: now, lastSuccess: lastUpdated, lastAttempt: lastAttempt, bundledOnly: seedOnly) else { return }
         refresh()
     }
 
@@ -213,12 +335,12 @@ final class CountdownModel: ObservableObject {
             storageIssue = "未能保存，请检查本机存储空间和文件权限后重试。"
             return false
         }
-        let toggled = library.needsCalendar != proposed.needsCalendar
+        let toggled = activeCalendar != hasUpdates(in: proposed)
         library = proposed
         storageIssue = nil
         if live { now = Date() }
         if toggled {
-            if library.needsCalendar {
+            if activeCalendar {
                 lastAttempt = nil
                 refreshIfNeeded()
             } else if adding == nil {
@@ -233,30 +355,38 @@ final class CountdownModel: ObservableObject {
     }
 
     func openAdd(_ tab: AddTab = .conference) {
+        if let adding {
+            adding.setTab(tab)
+            onDirectoryChange?(adding)
+            return
+        }
         guard canOpenEditor else { return }
         if live { now = Date() }
         lastAddition = nil
-        adding = AddSession(tab: tab, zone: zoneID, now: now)
+        adding = AddSession(tab: tab, zone: zoneID, now: now, preferences: defaults)
         if tab == .conference { refreshBrowsingData() }
     }
 
     func refreshBrowsingData() {
-        guard live, !loading, !library.needsCalendar else { return }
-        if let lastAttempt, Date().timeIntervalSince(lastAttempt) < 3600 { return }
-        if seedOnly || (lastUpdated ?? .distantPast).timeIntervalSinceNow < -86400 { refresh() }
+        guard live, !loading, !activeCalendar,
+              UpdateSchedule.due(at: Date(), lastSuccess: lastUpdated, lastAttempt: lastAttempt, bundledOnly: seedOnly) else { return }
+        refresh()
     }
 
     func browseVenue(_ id: String?, fallback: String) {
         let info = id.flatMap { catalog.byID[$0]?.info }
         openAdd()
         adding?.filter.query = info?.title ?? fallback
-        adding?.filter.area = info?.areas.first ?? ""
+        adding?.filter.areas = Set(info?.areas ?? [])
+        adding?.filter.scope = .any
+        adding?.filter.ranks = []
         if let id { adding?.expanded.insert(id) }
     }
 
     func findVenue() {
         if let adding {
             if adding.filter.tab == .manual { adding.setTab(.conference) }
+            onDirectoryChange?(adding)
             adding.focusRequest += 1
         } else { openAdd() }
     }
@@ -271,7 +401,7 @@ final class CountdownModel: ObservableObject {
     }
 
     func openEditor(_ item: PersonalItem? = nil) {
-        guard canOpenEditor else { return }
+        guard editor == nil && goalEditor == nil && pendingDelete == nil else { return }
         editor = ItemDraft(item: item, defaultZone: zoneID, now: live ? Date() : now)
     }
 
@@ -289,7 +419,7 @@ final class CountdownModel: ObservableObject {
         }
         editor = nil
         if item.visible { revealDate(item.date) }
-        if adding != nil {
+        if adding != nil && !draft.isEditing {
             if item.visible { lastAddition = DisplayEntry.personal(item).id }
             finishAdding()
         } else if !managing && item.visible { revealEntryID = DisplayEntry.personal(item).id }
@@ -300,9 +430,13 @@ final class CountdownModel: ObservableObject {
         if let event = choice.event {
             guard event.date > (live ? Date() : now), event.seriesID == choice.venue.id else { return false }
         }
+        if choice.event == nil && !choice.venue.info.journal && !choice.venue.upcoming(now).isEmpty {
+            adding?.message = "该届投稿已结束，请清除年份查看其他届次。"
+            return false
+        }
         let new = CatalogPick(venue: choice.venue, event: choice.event)
         let automatic = choice.event.map { event in
-            catalog.automaticIDs.contains(event.id) && library.showFeed && (event.stage == .abstract ? library.showAbstracts : library.showPapers)
+            isSubscribed(choice.venue) && (event.stage == .abstract ? library.showAbstracts : library.showPapers)
         } ?? false
         guard update({ settings in
             if let event = choice.event, automatic {
@@ -321,13 +455,16 @@ final class CountdownModel: ObservableObject {
     }
 
     @discardableResult func remove(_ choice: CatalogSelection) -> Bool {
+        if choice.event == nil && isSubscribed(choice.venue) && !library.selected.contains(where: { $0.id == choice.id }) {
+            return stopTracking(choice.venue)
+        }
         let matched = picks.filter { row in
             if let event = choice.event { return row.event?.id == event.id }
             return row.id == choice.id
         }.map(\.id)
         guard update({ settings in
             settings.selected.removeAll { matched.contains($0.id) }
-            if let event = choice.event, catalog.automaticIDs.contains(event.id) {
+            if let event = choice.event, isSubscribed(choice.venue) {
                 settings.hideAutomatic(event)
             }
         }) else { return false }
@@ -337,6 +474,10 @@ final class CountdownModel: ObservableObject {
     }
 
     func removePick(_ row: ResolvedPick) {
+        if row.event == nil, !row.info.journal, let venue = catalog.byID[row.info.id], isSubscribed(venue) {
+            stopTracking(venue)
+            return
+        }
         if let event = row.event, let venue = catalog.byID[row.info.id] {
             if remove(CatalogSelection(venue: venue, event: event)) { notice = "已从主页移除，可在「添加」中重新选择。" }
         } else if update({ $0.selected.removeAll { $0.id == row.id } }) {
@@ -384,7 +525,7 @@ final class CountdownModel: ObservableObject {
     }
 
     func toggleManagement() {
-        guard canOpenEditor else { return }
+        guard editor == nil && pendingDelete == nil && goalEditor == nil else { return }
         managing.toggle()
         notice = nil
     }

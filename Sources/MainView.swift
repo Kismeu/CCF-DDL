@@ -3,24 +3,22 @@ import SwiftUI
 
 struct CountdownView: View {
     @ObservedObject var model: CountdownModel
+    @ObservedObject var desktop: DesktopCardController
 
     var body: some View {
         VStack(spacing: 0) {
             if let issue = model.storageIssue {
                 StatusLine(text: issue, warning: true)
             }
-            if model.managing { ManagementView(model: model) }
+            if model.managing { ManagementView(model: model, desktop: desktop) }
             else { Dashboard(model: model) }
         }
-        .frame(minWidth: 388, maxWidth: .infinity, minHeight: 355, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.white.ignoresSafeArea())
         .foregroundStyle(Paint.ink)
         .tint(Paint.blue)
         .preferredColorScheme(.light)
         .environment(\.colorScheme, .light)
-        .sheet(item: $model.adding) { session in
-            AddView(model: model, session: session)
-        }
         .sheet(item: $model.goalEditor) { pick in
             JournalGoalView(model: model, pick: pick)
         }
@@ -62,18 +60,23 @@ struct StatusLine: View {
 struct Dashboard: View {
     @ObservedObject var model: CountdownModel
     @State private var hoveringManage = false
-    private let inset: CGFloat = 22
+    @State private var searchOpen = false
+    @State private var query = ""
+    @FocusState private var searchFocus: Bool
+    @Environment(\.compactWindow) private var compact
+    @Environment(\.windowInset) private var inset
     private var header: some View {
         VStack(spacing: 16) {
-            HStack(spacing: 12) {
-                Text("投稿倒计时")
-                    .font(.system(size: 24, weight: .bold)).foregroundStyle(Paint.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
+            HStack(spacing: compact ? 6 : 10) {
+                WindowHeading(title: "投稿倒计时", size: 24)
+                ToolButton(symbol: searchOpen ? "xmark" : "magnifyingglass", label: searchOpen ? "关闭主页搜索" : "搜索主页", size: 14) {
+                    searchOpen.toggle()
+                    if searchOpen { searchFocus = true } else { query = "" }
+                }
                 Button { model.toggleManagement() } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .medium))
-                        Text("管理").font(.system(size: 13, weight: .medium))
+                        if !compact { Text("管理").font(.system(size: 13, weight: .medium)) }
                     }
                     .foregroundStyle(hoveringManage ? Paint.blue : Paint.muted)
                     .padding(.horizontal, 3).frame(height: 31).contentShape(Rectangle())
@@ -92,7 +95,7 @@ struct Dashboard: View {
                     ForEach([3, 6, 0], id: \.self) { months in
                         let selected = model.months == months
                         Button { model.months = months; model.notice = nil } label: {
-                            Text(months == 3 ? "未来三个月" : months == 6 ? "未来半年" : "全部")
+                            Text(months == 3 ? (compact ? "三个月" : "未来三个月") : months == 6 ? (compact ? "半年" : "未来半年") : "全部")
                                 .font(.system(size: 12, weight: selected ? .semibold : .regular))
                                 .lineLimit(1)
                                 .foregroundStyle(selected ? Paint.ink : Paint.muted)
@@ -110,7 +113,21 @@ struct Dashboard: View {
                     }
                 }.padding(3).background(Paint.ash, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 Spacer(minLength: 1)
-                ZoneMenu(zoneID: $model.zoneID)
+                ZoneMenu(zoneID: $model.zoneID, compact: compact)
+            }
+            if searchOpen {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Paint.muted)
+                    TextField("搜索主页上的会议、期刊或任务", text: $query)
+                        .textFieldStyle(.plain).font(.system(size: 13)).focused($searchFocus)
+                        .onExitCommand { searchOpen = false; query = "" }
+                    if !query.isEmpty {
+                        Button { query = ""; searchFocus = true } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Paint.muted)
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal, 10).frame(height: 31)
+                    .background(Paint.ash, in: RoundedRectangle(cornerRadius: 8))
             }
         }
         .padding(.horizontal, inset).padding(.top, 7).padding(.bottom, 15)
@@ -121,17 +138,18 @@ struct Dashboard: View {
             Rule()
             if let issue = model.feedIssue { StatusLine(text: issue, warning: true) }
             HStack(spacing: 7) {
-                if model.library.needsCalendar {
+                if model.activeCalendar {
                     Link(destination: CatalogIndex.home) {
                         HStack(spacing: 4) {
-                            Text("CCFDDL 会议日历").font(.system(size: 11.5, weight: .medium))
+                            Text(compact ? "CCFDDL" : "CCFDDL 会议日历").font(.system(size: 11.5, weight: .medium))
                             Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
                         }.foregroundStyle(Paint.muted)
                     }
                     .help("打开会议数据源 CCFDDL。投稿时间请以会议官网为准。")
                     Spacer(minLength: 4)
+                    if !compact { Text("每周同步").font(.system(size: 11)).foregroundStyle(Paint.muted) }
                     Text(model.updatedLabel).font(.system(size: 11)).foregroundStyle(Paint.muted)
-                        .lineLimit(1).help("运行时每天更新一次会议日期。剩余天数向上取整，不足一天显示小时和分钟。")
+                        .lineLimit(1).help("每 7 天同步一次会议日期，也可手动更新。剩余天数向上取整，不足一天显示小时和分钟。")
                     if model.loading {
                         ProgressView().controlSize(.small).frame(width: 27, height: 27)
                     } else {
@@ -150,34 +168,57 @@ struct Dashboard: View {
     }
 
     var body: some View {
-        let entries = model.entries
+        let words = query.split(whereSeparator: { $0.isWhitespace }).map { CatalogSearch.normalized(String($0)) }
+        let entries = words.isEmpty ? model.entries : model.entries.filter { entry in
+            let metadata = entry.seriesID.flatMap { model.catalog.byID[$0]?.textIndex } ?? ""
+            let text = CatalogSearch.normalized(entry.title + " " + entry.subtitle + " " + entry.badge) + " " + metadata
+            return words.allSatisfy { text.contains($0) }
+        }
+        let pendingStart = entries.first(where: { $0.seriesID != nil && $0.date == nil && $0.badge == "待公布" })?.id
         VStack(spacing: 0) {
             header
             Rule().padding(.horizontal, inset)
             if let notice = model.notice {
                 StatusLine(text: notice) { model.notice = nil }
             }
-            if entries.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "calendar.badge.plus").font(.system(size: 32, weight: .light))
-                        .foregroundStyle(Paint.blue)
-                    Text(model.loading ? "正在更新会议日期" : "当前范围内没有待办内容")
-                        .font(.system(size: 16, weight: .semibold))
-                    if !model.loading {
-                        Text("点「添加」选择会议、期刊或自定义内容，也可以在「管理」中恢复隐藏项。")
-                            .multilineTextAlignment(.center).frame(maxWidth: 258)
-                            .font(.system(size: 13)).foregroundStyle(Paint.muted)
-                        Button("添加内容") { model.openAdd() }
-                            .buttonStyle(ActionStyle(primary: true)).padding(.top, 4)
+            if entries.isEmpty && !query.isEmpty {
+                VStack(spacing: 9) {
+                    Text("主页中没有匹配的内容").font(.system(size: 14, weight: .medium))
+                    Button("清除搜索") { query = ""; searchFocus = true }.buttonStyle(ActionStyle(compact: true))
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if entries.isEmpty {
+                ViewThatFits(in: .vertical) {
+                    VStack(spacing: 12) {
+                        Image(systemName: "calendar.badge.plus").font(.system(size: 32, weight: .light))
+                            .foregroundStyle(Paint.blue)
+                        Text(model.loading ? "正在更新会议日期" : "当前范围内没有待办内容")
+                            .font(.system(size: 16, weight: .semibold))
+                        if !model.loading {
+                            Text("点「添加」选择会议、期刊或自定义内容，也可以在「管理」中恢复隐藏项。")
+                                .multilineTextAlignment(.center).frame(maxWidth: 258)
+                                .font(.system(size: 13)).foregroundStyle(Paint.muted)
+                            Button("添加内容") { model.openAdd() }
+                                .buttonStyle(ActionStyle(primary: true)).padding(.top, 4)
+                        }
+                    }.fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 8) {
+                        Text("当前范围内没有待办内容").font(.system(size: 13, weight: .medium))
+                        Button("添加内容") { model.openAdd() }.buttonStyle(ActionStyle(primary: true, compact: true))
                     }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { reader in
                     ScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(entries) { item in
                                 VStack(spacing: 0) {
+                                    if item.id == pendingStart {
+                                        HStack {
+                                            Text("待公布").font(.system(size: 13, weight: .semibold)).foregroundStyle(Paint.muted)
+                                            Spacer()
+                                            Text("日期发布后自动跟进").font(.system(size: 11)).foregroundStyle(Paint.muted)
+                                        }.padding(.top, 14).padding(.bottom, 6)
+                                    }
                                     DeadlineRow(item: item, model: model)
                                     if item.id != entries.last?.id { Rule().padding(.leading, 61) }
                                 }.id(item.id)
@@ -191,12 +232,18 @@ struct Dashboard: View {
                             model.revealEntryID = nil
                         }
                     }
+                    .onChange(of: query) { _, _ in
+                        if let first = entries.first { reader.scrollTo(first.id, anchor: .top) }
+                    }
                     .onChange(of: model.months) { _, _ in
                         if let first = entries.first { reader.scrollTo(first.id, anchor: .top) }
                     }
                 }
             }
             footer
+        }
+        .onChange(of: model.revealEntryID) { _, destination in
+            if destination != nil && !query.isEmpty { query = ""; searchOpen = false }
         }
     }
 }
@@ -205,6 +252,8 @@ struct DeadlineRow: View {
     let item: DisplayEntry
     @ObservedObject var model: CountdownModel
     @State private var hoverTitle = false
+    @Environment(\.rowSpacing) private var rowSpacing
+    @Environment(\.compactWindow) private var compact
 
     private var displayHint: String {
         var parts = [item.title, item.badge]
@@ -239,13 +288,13 @@ struct DeadlineRow: View {
                     .font(.system(size: 21, weight: .semibold, design: .rounded))
                     .monospacedDigit().foregroundStyle(Paint.ink)
             }
-            .frame(width: 48, height: 51)
+            .frame(width: compact ? 41 : 48, height: compact ? 47 : 51)
             .background(Paint.ash, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .accessibilityHidden(true)
         } else {
             Image(systemName: noDateSymbol)
                 .font(.system(size: 21, weight: .medium)).foregroundStyle(Paint.violet)
-                .frame(width: 48, height: 51)
+                .frame(width: compact ? 41 : 48, height: compact ? 47 : 51)
                 .background(Paint.violet.opacity(0.075), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .accessibilityHidden(true)
         }
@@ -270,7 +319,7 @@ struct DeadlineRow: View {
                     StageBadge(item: item)
                     let showYear = !item.title.contains(ClockZone.string(date, in: model.zone, "yyyy")) &&
                         ClockZone.calendar(model.zone).component(.year, from: date) != ClockZone.calendar(model.zone).component(.year, from: model.now)
-                    Text(ClockZone.string(date, in: model.zone, showYear ? "yyyy年 EEE HH:mm" : "EEE HH:mm"))
+                    Text(ClockZone.string(date, in: model.zone, showYear ? (compact ? "yy年 HH:mm" : "yyyy年 EEE HH:mm") : (compact ? "HH:mm" : "EEE HH:mm")))
                         .font(.system(size: 12)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.86).foregroundStyle(Paint.muted)
                 }
@@ -308,6 +357,13 @@ struct DeadlineRow: View {
         if case let .personal(personal) = item {
             Button { model.hide(item) } label: { Label("隐藏此条", systemImage: "eye.slash") }
             Button(role: .destructive) { model.pendingDelete = personal } label: { Label("删除…", systemImage: "trash") }
+        } else if let id = item.seriesID, let venue = model.catalog.byID[id], venue.info.rank == "A" {
+            if item.date != nil {
+                Button { model.hide(item) } label: { Label("仅移除此截止时间", systemImage: "minus.circle") }
+            }
+            Button(role: .destructive) { model.stopTracking(venue) } label: {
+                Label("删除 " + venue.info.title + " 并停止更新", systemImage: "trash")
+            }
         } else {
             Button(role: .destructive) { model.hide(item) } label: { Label("从主页移除", systemImage: "trash") }
         }
@@ -315,7 +371,7 @@ struct DeadlineRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            dateTile.padding(.trailing, 13)
+            dateTile.padding(.trailing, compact ? 8 : 13)
             Button {
                 if case let .catalog(pick) = item {
                     if pick.info.journal { model.goalEditor = pick.saved }
@@ -360,10 +416,10 @@ struct DeadlineRow: View {
                     .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .padding(.leading, 8).padding(.trailing, -4)
+            .padding(.leading, compact ? 2 : 8).padding(.trailing, -4)
             .help("更多操作").accessibilityLabel(item.title + " 的更多操作")
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, rowSpacing)
         .contentShape(Rectangle()).contextMenu { actions }
     }
 }

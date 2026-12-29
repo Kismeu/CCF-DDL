@@ -1,16 +1,21 @@
 import AppKit
 import SwiftUI
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private(set) var window: NSWindow!
+    private(set) var directoryWindow: NSWindow?
     private(set) var model: CountdownModel!
+    private(set) var desktop: DesktopCardController!
     private let makeModel: @MainActor () -> CountdownModel
     private let rememberWindow: Bool
+    private let frameDefaults: UserDefaults
     private let appName = "会议投稿倒计时"
-    private let frameName = "CountdownWindowV2"
+    private var closing = false
 
-    init(rememberWindow: Bool = true, makeModel: @escaping @MainActor () -> CountdownModel = { CountdownModel() }) {
+    init(rememberWindow: Bool = true, frameDefaults: UserDefaults = .standard,
+         makeModel: @escaping @MainActor () -> CountdownModel = { CountdownModel() }) {
         self.rememberWindow = rememberWindow
+        self.frameDefaults = frameDefaults
         self.makeModel = makeModel
         super.init()
     }
@@ -18,67 +23,211 @@ import SwiftUI
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .aqua)
         model = makeModel()
+        desktop = DesktopCardController(model: model, preferences: frameDefaults)
         configureMenus()
-        let size = NSSize(width: 448, height: 551)
+        model.onDirectoryChange = { [weak self] session in self?.showDirectory(session) }
+        window = makeWindow(role: .main, title: appName, content: CountdownView(model: model, desktop: desktop))
+        desktop.main = window
+        desktop.showMain = { [weak self] entry in self?.revealDashboard(entry) }
+        desktop.minimizeMain = { [weak self] in self?.minimizeStandardWindows() }
+        desktop.present()
+        if NSApp.isActive { window.makeKeyAndOrderFront(nil) }
+        else { window.orderBack(nil) }
+    }
+
+    private func makeWindow<V: View>(role: WindowRole, title: String, content: V) -> NSWindow {
+        let size = role.originalSize
         let win = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable],
                            backing: .buffered, defer: false)
-        window = win
-        win.title = appName
+        win.title = title
         win.titleVisibility = .hidden
         win.titlebarAppearsTransparent = true
         win.titlebarSeparatorStyle = .none
         win.isReleasedWhenClosed = false
         win.isRestorable = false
+        win.isMovable = true
+        win.isMovableByWindowBackground = true
         win.appearance = NSAppearance(named: .aqua)
         win.backgroundColor = .white
         win.tabbingMode = .disallowed
-        // This is a normal, single-Space Mac window. It can enter its own full
-        // screen Space but never opts in to joining another app's Space.
         win.level = .normal
         win.collectionBehavior = [.managed, .fullScreenPrimary]
-        let view = NSHostingView(rootView: CountdownView(model: model))
-        view.sizingOptions = [.minSize]
+        if role == .main {
+            let accessory = NSTitlebarAccessoryViewController()
+            accessory.layoutAttribute = .right
+            let controls = NSHostingView(rootView: DesktopControl(desktop: desktop))
+            controls.frame = NSRect(x: 0, y: 0, width: 110, height: 26)
+            accessory.view = controls
+            win.addTitlebarAccessoryViewController(accessory)
+        }
+        let view = NSHostingView(rootView: WindowSurface { content })
+        view.sizingOptions = []
         win.contentView = view
-        win.contentMinSize = NSSize(width: 392, height: 360)
+        win.contentMinSize = role.minimumSize
         win.setContentSize(size)
-        let restored = rememberWindow && win.setFrameUsingName(frameName)
-        if !restored, let visible = NSScreen.main?.visibleFrame {
-            var origin = NSPoint(x: visible.maxX - win.frame.width - 28,
-                                 y: visible.maxY - win.frame.height - 40)
-            if rememberWindow, let saved = UserDefaults.standard.string(forKey: "NSWindow Frame CountdownPanel") {
-                let coords = saved.split(separator: " ").compactMap { Double($0) }
-                if coords.count >= 2 {
-                    origin.x = max(visible.minX + 16, min(coords[0], visible.maxX - win.frame.width - 16))
-                    origin.y = max(visible.minY + 16, min(coords[1], visible.maxY - win.frame.height - 16))
-                }
-            }
-            win.setFrameOrigin(origin)
-        }
-        if let screen = win.screen ?? NSScreen.main {
-            let bounds = screen.visibleFrame
-            var frame = win.frame
-            frame.size.width = min(bounds.width, frame.width)
-            frame.size.height = min(bounds.height, frame.height)
-            frame.origin.x = max(bounds.minX, min(frame.minX, bounds.maxX - frame.width))
-            frame.origin.y = max(bounds.minY, min(frame.minY, bounds.maxY - frame.height))
+        let saved = rememberWindow ? frameDefaults.string(forKey: "frame31." + role.frameKey) : nil
+        let restored = saved.map(NSRectFromString) ?? .zero
+        if restored.width > 0 && restored.height > 0 {
+            var frame = restored
+            let minFrame = win.frameRect(forContentRect: NSRect(origin: .zero, size: win.contentMinSize))
+            frame.size.width = max(minFrame.width, frame.width)
+            frame.size.height = max(minFrame.height, frame.height)
             win.setFrame(frame, display: false)
+        } else if rememberWindow && role == .main && frameDefaults === UserDefaults.standard && win.setFrameUsingName(role.frameKey) {
+            // Preserve the last position from 3.0 when upgrading.
+        } else if let bounds = (window?.screen ?? NSScreen.main)?.visibleFrame {
+            let frame = win.frame
+            var point = NSPoint(x: bounds.maxX - frame.width - 28, y: bounds.maxY - frame.height - 40)
+            if role == .directory, let parent = window {
+                let left = parent.frame.minX - frame.width - 14
+                let right = parent.frame.maxX + 14
+                if left >= bounds.minX { point.x = left }
+                else if right + frame.width <= bounds.maxX { point.x = right }
+                else { point.x = parent.frame.midX - frame.width / 2 }
+                point.y = parent.frame.maxY - frame.height
+            } else if rememberWindow, let old = frameDefaults.string(forKey: "NSWindow Frame CountdownPanel") {
+                let coords = old.split(separator: " ").compactMap { Double($0) }
+                if coords.count >= 2 { point = NSPoint(x: coords[0], y: coords[1]) }
+            }
+            win.setFrameOrigin(point)
         }
-        if rememberWindow { win.setFrameAutosaveName(frameName) }
-        if NSApp.isActive { win.makeKeyAndOrderFront(nil) }
-        else { win.orderBack(nil) }
+        if let screen = win.screen ?? window?.screen ?? NSScreen.main {
+            win.setFrame(WindowRole.fitted(win.frame, to: screen.visibleFrame), display: false)
+        }
+        win.delegate = self
+        return win
+    }
+
+    private func showDirectory(_ session: AddSession?) {
+        guard let session else {
+            if let panel = directoryWindow {
+                saveGeometry(panel, .directory)
+                directoryWindow = nil
+                panel.delegate = nil
+                panel.close()
+            }
+            if !closing && window.isVisible && !window.isMiniaturized { window.makeKeyAndOrderFront(nil) }
+            return
+        }
+        if directoryWindow == nil {
+            directoryWindow = makeWindow(role: .directory, title: "添加到主页",
+                                         content: AddView(model: model, session: session))
+        }
+        if let panel = directoryWindow {
+            if panel.isMiniaturized { panel.deminiaturize(nil) }
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func saveGeometry(_ win: NSWindow, _ role: WindowRole) {
+        guard rememberWindow, !win.styleMask.contains(.fullScreen), !win.isMiniaturized else { return }
+        frameDefaults.set(NSStringFromRect(win.frame), forKey: "frame31." + role.frameKey)
+    }
+
+    private func resize(_ win: NSWindow, role: WindowRole, content: NSSize) {
+        win.contentMinSize = role.minimumSize
+        guard !win.styleMask.contains(.fullScreen) else { return }
+        var frame = win.frameRect(forContentRect: NSRect(origin: .zero, size: content))
+        frame.origin = NSPoint(x: win.frame.minX, y: win.frame.maxY - frame.height)
+        if let visible = (win.screen ?? NSScreen.main)?.visibleFrame {
+            frame = WindowRole.fitted(frame, to: visible)
+        }
+        win.setFrame(frame, display: true)
+        saveGeometry(win, role)
+    }
+
+    private var currentWindow: NSWindow {
+        if let directoryWindow, NSApp.keyWindow === directoryWindow { return directoryWindow }
+        return window
+    }
+
+    private func stepSize(_ direction: Int) {
+        let chosen = currentWindow
+        let role: WindowRole = chosen === window ? .main : .directory
+        let current = chosen.contentRect(forFrameRect: chosen.frame).size
+        let width = max(role.minimumSize.width, current.width + CGFloat(direction) * 48)
+        let height = max(role.minimumSize.height, current.height + CGFloat(direction) * 56)
+        let requested = direction == 0 ? role.originalSize : NSSize(width: width, height: height)
+        resize(chosen, role: role, content: requested)
+    }
+
+    @objc func zoomIn(_ sender: Any?) { stepSize(1) }
+    @objc func zoomOut(_ sender: Any?) { stepSize(-1) }
+    @objc func defaultSize(_ sender: Any?) { stepSize(0) }
+    @objc func toggleDesktop(_ sender: Any?) { desktop.toggle() }
+    @objc func desktopOnly(_ sender: Any?) { desktop.desktopOnly() }
+    @objc func showDashboard(_ sender: Any?) { revealDashboard(nil) }
+
+    private func revealDashboard(_ entry: String?) {
+        guard !closing, let window else { return }
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        if let entry {
+            model.managing = false
+            model.revealEntryID = entry
+        }
+    }
+
+    private func minimizeStandardWindows() {
+        for win in [directoryWindow, window].compactMap({ $0 }) where win.isVisible && !win.isMiniaturized {
+            if win.styleMask.contains(.fullScreen) {
+                win.toggleFullScreen(nil)
+                minimizeAfterFullScreen.insert(ObjectIdentifier(win))
+            } else { win.miniaturize(nil) }
+        }
+    }
+    private var minimizeAfterFullScreen = Set<ObjectIdentifier>()
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow else { return }
+        if minimizeAfterFullScreen.remove(ObjectIdentifier(win)) != nil { win.miniaturize(nil) }
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        desktop?.place()
+        for win in [window, directoryWindow].compactMap({ $0 }) where win.screen == nil {
+            if let screen = NSScreen.main {
+                win.setFrame(WindowRole.fitted(win.frame, to: screen.visibleFrame), display: true)
+            }
+        }
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow, win === window || win === directoryWindow else { return }
+        saveGeometry(win, win === window ? .main : .directory)
+    }
+    func windowDidEndLiveResize(_ notification: Notification) { windowDidMove(notification) }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow else { return }
+        if win === directoryWindow {
+            saveGeometry(win, .directory)
+            directoryWindow = nil
+            if model.adding != nil { model.finishAdding() }
+        } else if win === window {
+            closing = true
+            desktop?.close()
+            saveGeometry(win, .main)
+            if model.adding != nil { model.finishAdding() }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
+        closing = true
+        desktop?.close()
         model?.stop()
-        if rememberWindow, let window, !window.styleMask.contains(.fullScreen) { window.saveFrame(usingName: frameName) }
+        if let window { saveGeometry(window, .main) }
+        if let directoryWindow { saveGeometry(directoryWindow, .directory) }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        guard let window else { return }
+        guard let window, !closing else { return }
         model?.tick()
-        if window.isVisible && !window.isMiniaturized && !window.isKeyWindow && window.attachedSheet == nil {
+        if NSApp.keyWindow == nil && window.isVisible && !window.isMiniaturized && window.attachedSheet == nil {
             window.makeKeyAndOrderFront(nil)
         }
     }
@@ -97,7 +246,7 @@ import SwiftUI
     @objc func manage(_ sender: Any?) { model.toggleManagement() }
     @objc func refresh(_ sender: Any?) { model.refresh() }
     @objc func closeItem(_ sender: Any?) {
-        if model.adding != nil { model.finishAdding() }
+        if model.adding != nil && (NSApp.keyWindow === directoryWindow || NSApp.keyWindow == nil) { model.finishAdding() }
         else if model.goalEditor != nil { model.goalEditor = nil }
         else if model.editor != nil { model.editor = nil }
         else if model.pendingDelete != nil { model.pendingDelete = nil }
@@ -107,7 +256,12 @@ import SwiftUI
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let model else { return false }
         switch menuItem.action {
-        case #selector(addItem(_:)), #selector(manualItem(_:)), #selector(journalItem(_:)), #selector(manage(_:)): return model.canOpenEditor
+        case #selector(addItem(_:)), #selector(manualItem(_:)), #selector(journalItem(_:)), #selector(manage(_:)): return model.canOpenEditor || model.adding != nil
+        case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(defaultSize(_:)):
+            return window != nil && !currentWindow.styleMask.contains(.fullScreen) && currentWindow.attachedSheet == nil
+        case #selector(toggleDesktop(_:)):
+            menuItem.state = desktop.enabled ? .on : .off
+            return true
         case #selector(refresh(_:)): return !model.loading
         case #selector(findVenue(_:)): return model.canOpenEditor || model.adding != nil
         default: return true
@@ -159,6 +313,18 @@ import SwiftUI
         add(edit, "全选", #selector(NSText.selectAll(_:)), "a")
         edit.addItem(.separator())
         add(edit, "查找会议或期刊…", #selector(findVenue(_:)), "f", self)
+
+        let viewMenu = group("显示")
+        add(viewMenu, "放大窗口", #selector(zoomIn(_:)), "+", self)
+        add(viewMenu, "放大窗口", #selector(zoomIn(_:)), "=", self)
+        viewMenu.items.last?.isHidden = true
+        viewMenu.items.last?.allowsKeyEquivalentWhenHidden = true
+        add(viewMenu, "缩小窗口", #selector(zoomOut(_:)), "-", self)
+        add(viewMenu, "恢复默认窗口大小", #selector(defaultSize(_:)), "0", self)
+        viewMenu.addItem(.separator())
+        add(viewMenu, "显示桌面卡片", #selector(toggleDesktop(_:)), "d", self, modifiers: [.command, .shift])
+        add(viewMenu, "仅显示桌面卡片", #selector(desktopOnly(_:)), "", self)
+        add(viewMenu, "打开主窗口", #selector(showDashboard(_:)), "", self)
 
         let windowMenu = group("窗口")
         add(windowMenu, "最小化", #selector(NSWindow.performMiniaturize(_:)), "m")
