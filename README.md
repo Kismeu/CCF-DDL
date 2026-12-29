@@ -8,7 +8,8 @@
   在 Mac 上查找会议和期刊，把想跟进的投稿日期放到同一张清单里。
 </p>
 <p align="center">
-  <a href="https://github.com/Kismeu/CCF-Countdown/releases/tag/v3.0"><strong>下载 v3.0</strong></a>
+  <a href="https://github.com/Kismeu/CCF-Countdown/raw/refs/heads/downloads/v3.0/CCF-Countdown-v3.0-macOS-arm64.zip"><strong>下载 v3.0</strong></a>
+  · <a href="https://github.com/Kismeu/CCF-Countdown/releases/tag/v3.0">版本说明</a>
   · <a href="#从源码构建">从源码构建</a>
   · <a href="#快捷键">快捷键</a>
 </p>
@@ -23,11 +24,11 @@
 
 适用于 **Apple 芯片 Mac（arm64），macOS 14 或更高版本**。应用使用 SwiftUI 和 AppKit 开发，无需账号即可检索本地目录。
 
-1. 在 [GitHub Releases](https://github.com/Kismeu/CCF-Countdown/releases/tag/v3.0) 的 **Assets** 中下载 `CCF-Countdown-v3.0-macOS-arm64.zip`。
+1. [下载 Apple 芯片版应用](https://github.com/Kismeu/CCF-Countdown/raw/refs/heads/downloads/v3.0/CCF-Countdown-v3.0-macOS-arm64.zip)，或在[下载目录](https://github.com/Kismeu/CCF-Countdown/tree/downloads/v3.0)中选择 `CCF-Countdown-v3.0-macOS-arm64.zip`。
 2. 解压并将 `CCF会议倒计时.app` 拖到「应用程序」文件夹，双击打开。
 3. 点击 **添加 → 会议**，搜索 `IJCAI`。在「摘要截止」或「全文截止」旁点 **＋ 添加**，选好后点 **完成**。无需打开浏览器。
 
-发行包采用本地签名，未经过 Apple 开发者公证。若 macOS 提示无法验证开发者，可以按下方步骤从源码构建。下载页附有 `SHA256SUMS.txt`，可在两个文件所在的目录运行 `shasum -a 256 -c SHA256SUMS.txt` 核对下载包。
+发行包采用本地签名，未经过 Apple 开发者公证。若 macOS 提示无法验证开发者，可以按下方步骤从源码构建。如需校验，请将 [SHA256SUMS.txt](https://github.com/Kismeu/CCF-Countdown/raw/refs/heads/downloads/v3.0/SHA256SUMS.txt) 与安装包放在同一目录，运行 `shasum -a 256 -c SHA256SUMS.txt` 核对下载包。
 
 ## 如何跟踪投稿
 
