@@ -207,10 +207,10 @@ final class CountdownModel: ObservableObject {
         self.defaults = defaults
         self.live = live
         self.now = now
-        // The new dashboard starts with every A conference, including those
-        // awaiting dates. Keep the old range key untouched for rollback.
-        let value = defaults.object(forKey: "homeRange31") as? Int
-        months = value.flatMap { [0, 3, 6].contains($0) ? $0 : nil } ?? 0
+        // A deliberate 3.1 choice wins over the pre-upgrade range. The 3.1
+        // catch-all default was never persisted, so it does not shadow either.
+        months = ["homeRange31", "months"].compactMap { defaults.object(forKey: $0) as? Int }
+            .first(where: { [0, 3, 6].contains($0) }) ?? 3
         let storedZone = defaults.string(forKey: "timezone") ?? ClockZone.beijing
         zoneID = storedZone == ClockZone.system || TimeZone(identifier: storedZone) != nil ? storedZone : ClockZone.beijing
         do { library = try store.read() }

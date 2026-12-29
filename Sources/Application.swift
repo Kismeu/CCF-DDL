@@ -31,6 +31,9 @@ import SwiftUI
         desktop.showMain = { [weak self] entry in self?.revealDashboard(entry) }
         desktop.minimizeMain = { [weak self] in self?.minimizeStandardWindows() }
         desktop.present()
+        // An update can relaunch just the existing desktop card without
+        // reopening a minimized dashboard. A normal Dock click still restores it.
+        if desktop.enabled && CommandLine.arguments.contains("--desktop-only") { return }
         if NSApp.isActive { window.makeKeyAndOrderFront(nil) }
         else { window.orderBack(nil) }
     }

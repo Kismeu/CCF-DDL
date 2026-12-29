@@ -220,12 +220,14 @@ struct ContentLibrary: Codable, Equatable {
     var hidden = Set<String>()
     // Optional for reading v2 user libraries without modifying the original file.
     var catalogPicks: [CatalogPick]? = nil
-    // Missing in earlier libraries. A subscription always has at least one subject.
+    // Preserve explicit multi-select choices. Older libraries and fresh installs
+    // use the original AI subscription without rewriting anyone's saved items.
+    static let defaultAreas: Set<String> = ["AI"]
     var subscriptionAreas: Set<String>? = nil
     var stoppedConferences: Set<String>? = nil
     var activeAreas: Set<String> {
         let chosen = (subscriptionAreas ?? []).intersection(Area.ordered)
-        return chosen.isEmpty ? Set(Area.ordered) : chosen
+        return chosen.isEmpty ? Self.defaultAreas : chosen
     }
 
     func stopped(_ id: String) -> Bool { stoppedConferences?.contains(id) == true }

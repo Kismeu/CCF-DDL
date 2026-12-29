@@ -9,7 +9,7 @@
 	<key>CFBundleExecutable</key>
 	<string>ConferenceCountdown</string>
 	<key>CFBundleIconFile</key>
-	<string>Countdown</string>
+	<string>Hourglass</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.kismet.ccfcountdown</string>
 	<key>CFBundleLocalizations</key>
@@ -21,9 +21,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>3.1</string>
+	<string>3.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>4</string>
+	<string>6</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSHighResolutionCapable</key>

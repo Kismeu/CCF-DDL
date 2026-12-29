@@ -12,16 +12,9 @@ import Foundation
         let prefs = UserDefaults(suiteName: suite)!
         if mode != "frames-load" { prefs.removePersistentDomain(forName: suite) }
         prefs.set(ClockZone.beijing, forKey: "timezone")
-        prefs.set(3, forKey: "months")
         try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let store = LocalStore(directory: dir)
         try? FileManager.default.removeItem(at: store.contentURL)
-        if ["screens", "clicks", "catalog", "input"].contains(mode) {
-            var focused = ContentLibrary()
-            focused.subscriptionAreas = ["AI"]
-            try! store.write(focused)
-            prefs.set(3, forKey: "homeRange31")
-        }
         try! Data(contentsOf: URL(fileURLWithPath: "Resources/seed.json")).write(to: store.feedURL)
         let delegate = AppDelegate(rememberWindow: mode.hasPrefix("frames-"), frameDefaults: prefs) {
             CountdownModel(store: store, defaults: prefs, live: false, now: ISO8601DateFormatter().date(from: "2026-12-28T07:00:00Z")!)
@@ -165,7 +158,6 @@ import Foundation
                 await pause(0.25)
                 snapshot("06-pending", window: panel)
                 let cvpr = model.catalog.byID["AI/cvpr"]!
-                model.stopTracking(cvpr)
                 verify(model.add(CatalogSelection(venue: cvpr, event: nil)), "follow undated conference")
                 session.setTab(.journal)
                 await pause(0.35)
@@ -309,14 +301,18 @@ import Foundation
                 w.setContentSize(NSSize(width: 448, height: 810))
                 await pause(0.3)
                 snapshot("06-manage-tall")
-                verify(model.followedConferences.count == 58,"full weekly subscription in management")
+                verify(model.followedConferences.count == 7 && model.library.activeAreas == ["AI"], "management starts with AI only")
+                await click(w,41,252)
+                verify(model.library.activeAreas == ["AI", "DB"], "opt in to an additional subject")
+                await click(w,387,202)
+                verify(model.library.activeAreas == ["AI"], "one click restores the AI subscription")
                 await click(w,30,486)
-                verify(model.library.stopped("AI/aaai") && model.followedConferences.count == 57, "unchecking a series removes it from weekly updates")
+                verify(model.library.stopped("AI/aaai") && model.followedConferences.count == 6, "unchecking a series removes it from weekly updates")
                 verify(!model.entries.contains { $0.seriesID == "AI/aaai" }, "removed A conference absent from dashboard")
                 await click(w,359,414)
                 snapshot("07-removed")
                 await click(w,30,486)
-                verify(!model.library.stopped("AI/aaai") && model.followedConferences.count == 58, "recheck restores previously removed conference")
+                verify(!model.library.stopped("AI/aaai") && model.followedConferences.count == 7, "recheck restores previously removed conference")
                 await click(w,318,97)
                 await pause(0.18)
                 await click(w,350,146)
@@ -509,6 +505,9 @@ import Foundation
                 delegate.defaultSize(nil)
                 model.finishAdding()
                 await pause(0.25)
+                verify(model.entries.count == 5 && model.months == 3, "dashboard is compact on first launch")
+                model.months = 0
+                await pause(0.15)
                 await click(w,268,55)
                 await pause(0.2)
                 if let field = w.firstResponder as? NSTextView {

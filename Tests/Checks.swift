@@ -25,10 +25,6 @@ import Foundation
         let iso = ISO8601DateFormatter()
         let now = iso.date(from: "2026-12-28T07:00:00Z")!
         prefs.set("Asia/Shanghai", forKey: "timezone")
-        prefs.set(3, forKey: "homeRange31")
-        var focused = ContentLibrary()
-        focused.subscriptionAreas = ["AI"]
-        try store.write(focused)
         let model = CountdownModel(store: store, defaults: prefs, live: false, now: now)
         try check(model.entries.count == 5, "Five upcoming deadlines from original cache")
         try check(model.months == 3 && model.zoneLabel == "北京时间", "Retains existing preferences")

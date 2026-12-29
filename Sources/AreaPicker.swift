@@ -51,7 +51,11 @@ struct AreaGrid: View {
                 }
                 Spacer(minLength: 0)
                 Button("全选") { selection = Set(Area.ordered) }.disabled(selection.count == Area.ordered.count)
-                if !subscription {
+                if subscription {
+                    Button("仅人工智能") { selection = ContentLibrary.defaultAreas }
+                        .disabled(selection == ContentLibrary.defaultAreas)
+                        .help("恢复默认订阅方向，保留单独添加的内容和退订记录")
+                } else {
                     Button("清空") { selection = [] }.disabled(selection.isEmpty)
                 }
             }

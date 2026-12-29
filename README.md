@@ -5,11 +5,11 @@
 <h1 align="center">会议投稿倒计时 · CCF Countdown</h1>
 
 <p align="center">
-  在 Mac 桌面跟踪 CCF A 类会议，按方向挑选其他会议和期刊，安排自己的投稿计划。
+  在 Mac 桌面查看近期 AI 会议的投稿倒计时，也可按需添加其他方向的会议、期刊和个人任务。
 </p>
 <p align="center">
-  <a href="https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1/CCF-Countdown-v3.1-macOS-arm64.zip"><strong>下载 v3.1</strong></a>
-  · <a href="https://github.com/Kismeu/CCF-DDL/releases/tag/v3.1">版本说明</a>
+  <a href="https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1.1/CCF-Countdown-v3.1.1-macOS-arm64.zip"><strong>下载 v3.1.1</strong></a>
+  · <a href="https://github.com/Kismeu/CCF-DDL/releases/tag/v3.1.1">版本说明</a>
   · <a href="#桌面卡片">桌面卡片</a>
   · <a href="#从源码构建">从源码构建</a>
 </p>
@@ -24,15 +24,16 @@
 
 **Apple 芯片 Mac（arm64） · macOS 14 或更高版本**。应用使用 SwiftUI 和 AppKit 开发，内置可离线检索的会议和期刊目录。
 
-1. [下载应用 ZIP](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1/CCF-Countdown-v3.1-macOS-arm64.zip)，或从[下载目录](https://github.com/Kismeu/CCF-DDL/tree/downloads/v3.1)获取 `CCF-Countdown-v3.1-macOS-arm64.zip`。
+1. [下载应用 ZIP](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1.1/CCF-Countdown-v3.1.1-macOS-arm64.zip)，或从[下载目录](https://github.com/Kismeu/CCF-DDL/tree/downloads/v3.1.1)获取 `CCF-Countdown-v3.1.1-macOS-arm64.zip`。
 2. 解压后将 `CCF会议倒计时.app` 拖到「应用程序」文件夹。升级前先退出旧版。
-3. 打开应用。主页默认跟踪 10 个方向的全部 CCF A 类会议，按截止时间排序。想查看桌面小卡片，勾选窗口右上角的 **桌面卡片**。
+3. 打开蓝紫色沙漏图标的应用。主页默认显示 **人工智能方向的 CCF A 类会议，未来三个月**。想查看桌面小卡片，勾选窗口右上角的 **桌面卡片**。
 
-发行包采用本地签名，未经 Apple 开发者公证。若 macOS 提示无法验证开发者，可按下方说明从源码构建。要核对安装包，请将 [SHA256SUMS.txt](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1/SHA256SUMS.txt) 与 ZIP 放在同一目录，运行 `shasum -a 256 -c SHA256SUMS.txt`。
+发行包采用本地签名，未经 Apple 开发者公证。若 macOS 提示无法验证开发者，可按下方说明从源码构建。要核对安装包，请将 [SHA256SUMS.txt](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1.1/SHA256SUMS.txt) 与 ZIP 放在同一目录，运行 `shasum -a 256 -c SHA256SUMS.txt`。
 
 ## A 类会议与每周更新
 
-- **默认收录全部 A 会。** v3.1 内置目录包含 58 个 A 类会议系列。一次会议可能有摘要、全文或多轮投稿，因此主页的条目数可能多于会议数。「全部」视图末尾的「待公布」列出暂无未来投稿日期的会议，发布新日期后自动跟进。
+- **默认只订阅人工智能方向。** 主页按截止时间排序，显示当前时间范围内的自动订阅和手动添加项。完整目录仍有 10 个方向、58 个 A 类会议系列。在「管理 → A 类会议」可以勾选其他方向，或点「仅人工智能」恢复默认方向。
+- **时间范围和订阅方向分别控制。** 主页点「全部」可查看已订阅方向的所有未来日期和「待公布」会议，不会增加其他方向。想只跟进某一场会议，可直接从「添加」里检索并选择。
 - **每 7 天同步一次。** 应用运行时检查更新。若更新时应用已退出，下次启动会补查。按 ⌘R 可随时更新，网络失败时沿用本地数据。剩余时间在本机每分钟刷新，临近截止时会显示小时和分钟。
 - **删除整场会议。** 在主页点「… → 删除某会议并停止更新」，或在「管理 → A 类会议」取消勾选。该会议所有轮次都会移出主页，后续延期、换届和自动同步都不会恢复它。勾选「已删除」可查看并重新订阅。
 - **单独移除一个节点。** 在「…」中选「仅移除此截止时间」，其他轮次与后续届次仍会跟踪。需要时可以在「添加」中重新选择，或在「管理」中恢复隐藏项。
@@ -109,7 +110,7 @@
 | `catalog-v3.json` | 会议目录缓存。离线或更新失败时优先读取缓存，然后回退到内置快照 |
 | `contents-v2.json`、`feed.json` | 旧版数据，升级时保留 |
 
-窗口布局、桌面卡片状态、目录筛选和时区保存在本机应用偏好中。首次升级到 v3.1 默认打开「全部」范围，之后记住手动选择的时间范围。
+窗口布局、桌面卡片状态、目录筛选和时区保存在本机应用偏好中。v3.1.1 优先沿用你手动设置的方向和时间范围。没有明确设置时，只订阅人工智能方向，并沿用旧版保存的时间范围。全新安装默认查看未来三个月。
 
 ## 从源码构建
 
