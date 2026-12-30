@@ -54,6 +54,12 @@ import Foundation
                 return NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false
             }
             @MainActor func click(_ target: NSWindow, _ x: CGFloat, _ y: CGFloat) async {
+                // A synthetic click on an inactive window can be consumed by activation.
+                // Explicitly focus the test window before sending the actual click.
+                if target.canBecomeKey && NSApp.keyWindow !== target {
+                    target.makeKeyAndOrderFront(nil)
+                    await pause(0.15)
+                }
                 let pos = NSPoint(x:x, y:(target === w ? target.frame.height : target.contentRect(forFrameRect: target.frame).height) - y)
                 for kind in [NSEvent.EventType.leftMouseDown, NSEvent.EventType.leftMouseUp] {
                     let e = NSEvent.mouseEvent(with:kind,location:pos,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
@@ -188,7 +194,7 @@ import Foundation
                 snapshot("14-home-goal")
                 model.toggleManagement()
                 await pause(0.3)
-                await click(w,225,97)
+                await click(w,170,97)
                 snapshot("15-manager")
                 let cleanup = model.picks
                 for pick in cleanup { model.removePick(pick) }
@@ -253,6 +259,8 @@ import Foundation
                 w.performClose(nil)
             } else if mode == "multi" {
                 let previous = NSWorkspace.shared.frontmostApplication
+                NSApp.activate(ignoringOtherApps: true)
+                w.makeKeyAndOrderFront(nil)
                 await pause(0.25)
                 model.openAdd()
                 await pause(0.35)
@@ -313,7 +321,7 @@ import Foundation
                 snapshot("07-removed")
                 await click(w,30,486)
                 verify(!model.library.stopped("AI/aaai") && model.followedConferences.count == 7, "recheck restores previously removed conference")
-                await click(w,318,97)
+                await click(w,274,97)
                 await pause(0.18)
                 await click(w,350,146)
                 verify(delegate.desktop.enabled && delegate.desktop.panel != nil, "checkbox in management opens desktop card")
@@ -327,6 +335,55 @@ import Foundation
                 snapshot("10-live-preview")
                 await click(w,350,146)
                 verify(!delegate.desktop.enabled && delegate.desktop.panel == nil, "checkbox in management removes card")
+                if let previous, !previous.isTerminated && previous.processIdentifier != ProcessInfo.processInfo.processIdentifier { previous.activate(options: []) }
+                w.performClose(nil)
+            } else if mode == "updates" {
+                let previous = NSWorkspace.shared.frontmostApplication
+                let updates = SoftwareUpdates.shared
+                let desktop = delegate.desktop!
+                app.applicationIconImage = NSImage(contentsOfFile: "build/CCF会议倒计时.app/Contents/Resources/Countdown.icns")
+                NSApp.activate(ignoringOtherApps: true)
+                w.makeKeyAndOrderFront(nil)
+                model.toggleManagement()
+                w.setContentSize(NSSize(width:448, height:615))
+                await pause(0.65)
+                await click(w,274,97)
+                await click(w,334,97)
+                @MainActor func segments(_ view: NSView) -> NSSegmentedControl? {
+                    if let s = view as? NSSegmentedControl, s.segmentCount == 4 { return s }
+                    for child in view.subviews { if let s = segments(child) { return s } }
+                    return nil
+                }
+                if let picker = segments(w.contentView!) {
+                    verify(picker.selectedSegment == 3, "app preferences selected in management")
+                }
+                snapshot("01-preferences")
+                verify(updates.automatic && updates.canCheck, "automatic checks enabled on first launch")
+                let menu = NSApp.mainMenu!.items.first!.submenu!
+                let auto = menu.items.first { $0.action == #selector(AppDelegate.toggleSoftwareChecks(_:)) }!
+                let manual = menu.items.first { $0.action == #selector(AppDelegate.checkSoftware(_:)) }!
+                verify(menu.items.contains { $0.action == #selector(AppDelegate.repairDesktopIcon(_:)) }, "repair action reachable from menu")
+                await click(w,31,262)
+                verify(delegate.validateMenuItem(auto) && auto.state == .off && !updates.automatic, "settings checkbox disables automatic checks and updates menu")
+                verify(delegate.validateMenuItem(manual) && updates.canCheck, "manual check remains available")
+                w.setContentSize(NSSize(width:320, height:575))
+                await pause()
+                snapshot("02-compact-preferences")
+                delegate.toggleSoftwareChecks(auto)
+                verify(delegate.validateMenuItem(auto) && auto.state == .on, "menu re-enables checks")
+                model.toggleManagement()
+                desktop.setEnabled(true)
+                desktop.setSize(.small)
+                updates.presentVersion("3.2.1")
+                verify(delegate.validateMenuItem(manual) && manual.title.contains("3.2.1"), "new release reachable from menu")
+                verify(NSApp.dockTile.badgeLabel == "新", "update badge appears in Dock")
+                await pause()
+                snapshot("03-available")
+                snapshot("04-card", window:desktop.panel!)
+                verify(!desktop.panel!.isKeyWindow && w.attachedSheet == nil, "no modal or card focus on a scheduled check")
+                updates.presentVersion(nil)
+                verify(NSApp.dockTile.badgeLabel == nil && updates.versionAvailable == nil, "indicators clear on dismissal")
+                desktop.setEnabled(false)
                 if let previous, !previous.isTerminated && previous.processIdentifier != ProcessInfo.processInfo.processIdentifier { previous.activate(options: []) }
                 w.performClose(nil)
             } else if mode == "card" {

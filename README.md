@@ -8,8 +8,9 @@
   在 Mac 桌面查看近期 AI 会议的投稿倒计时，也可按需添加其他方向的会议、期刊和个人任务。
 </p>
 <p align="center">
-  <a href="https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1.2/CCF-Countdown-v3.1.2-macOS-arm64.zip"><strong>下载 v3.1.2</strong></a>
-  · <a href="https://github.com/Kismeu/CCF-DDL/releases/tag/v3.1.2">版本说明</a>
+  <a href="https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.2/CCF-Countdown-v3.2-macOS-arm64.zip"><strong>下载 v3.2</strong></a>
+  · <a href="https://github.com/Kismeu/CCF-DDL/releases/tag/v3.2">版本说明</a>
+  · <a href="#应用更新和桌面图标">应用更新</a>
   · <a href="#桌面卡片">桌面卡片</a>
   · <a href="#从源码构建">从源码构建</a>
 </p>
@@ -24,11 +25,33 @@
 
 **Apple 芯片 Mac（arm64） · macOS 14 或更高版本**。应用使用 SwiftUI 和 AppKit 开发，内置可离线检索的会议和期刊目录。
 
-1. [下载应用 ZIP](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1.2/CCF-Countdown-v3.1.2-macOS-arm64.zip)，或从[下载目录](https://github.com/Kismeu/CCF-DDL/tree/downloads/v3.1.2)获取 `CCF-Countdown-v3.1.2-macOS-arm64.zip`。
+1. [下载应用 ZIP](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.2/CCF-Countdown-v3.2-macOS-arm64.zip)，或从[下载目录](https://github.com/Kismeu/CCF-DDL/tree/downloads/v3.2)获取 `CCF-Countdown-v3.2-macOS-arm64.zip`。
 2. 解压后将 `CCF会议倒计时.app` 拖到「应用程序」文件夹。升级前先退出旧版。
 3. 打开蓝白日历时钟图标的应用。主页默认显示 **人工智能方向的 CCF A 类会议，未来三个月**。想查看桌面小卡片，勾选窗口右上角的 **桌面卡片**。
 
-发行包采用本地签名，未经 Apple 开发者公证。若 macOS 提示无法验证开发者，可按下方说明从源码构建。要核对安装包，请将 [SHA256SUMS.txt](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.1.2/SHA256SUMS.txt) 与 ZIP 放在同一目录，运行 `shasum -a 256 -c SHA256SUMS.txt`。
+发行包采用本地签名，未经 Apple 开发者公证。若 macOS 提示无法验证开发者，可按下方说明从源码构建。要核对安装包，请将 [SHA256SUMS.txt](https://github.com/Kismeu/CCF-DDL/raw/refs/heads/downloads/v3.2/SHA256SUMS.txt) 与 ZIP 放在同一目录，运行 `shasum -a 256 -c SHA256SUMS.txt`。
+
+## 应用更新和桌面图标
+
+从 **v3.2** 起，应用会在启动时检查一次新版本，持续运行时每 24 小时再检查一次。首次从 v3.1.2 或更早版本升级，请按上方步骤手动替换一次应用。订阅、退订记录、个人事项和卡片位置保存在应用包外，升级时会保留。
+
+| 想做的事 | 操作 |
+| --- | --- |
+| 查看新版 | 主页上方会出现「查看更新」，桌面卡片显示蓝色下载箭头，Dock 图标显示「新」。点击提醒即可查看版本说明，确认后才下载和安装。 |
+| 手动检查 | 打开 **管理 → 应用 → 立即检查更新**，也可以从菜单栏「会议投稿倒计时」或桌面卡片的「…」进入。 |
+| 关闭自动检查 | 在 **管理 → 应用** 取消勾选「自动检查新版本」。会议日程仍按原设置每 7 天同步，⌘R 可随时刷新。 |
+| 创建或修复桌面入口 | 将应用放好后，在 **管理 → 应用** 点「创建或修复图标」。桌面会出现带蓝白时钟图标的访达替身，双击即可启动。已有同名普通文件或其他应用时会保留原文件。 |
+
+应用退出后不在后台驻留，下次打开会再检查。系统如询问桌面文件夹权限，仅在需要创建或修复桌面替身时允许即可。自己删除替身后，后续升级不会重新创建它。
+
+<details>
+<summary>查看自动更新设置</summary>
+
+<p align="center">
+  <img src="docs/images/updates.png" width="360" alt="管理中的应用页，含自动检查新版本、立即检查更新和创建或修复图标">
+</p>
+
+</details>
 
 ## A 类会议与每周更新
 
@@ -112,9 +135,11 @@
 
 窗口布局、桌面卡片状态、目录筛选和时区保存在本机应用偏好中。应用优先沿用你手动设置的方向和时间范围。没有明确设置时，只订阅人工智能方向，并沿用旧版保存的时间范围。全新安装默认查看未来三个月。
 
+检查应用版本时，[Sparkle](https://sparkle-project.org/) 从 GitHub 读取[签名更新列表](https://raw.githubusercontent.com/Kismeu/CCF-DDL/downloads/appcast.xml)，核对应用标识、版本和下载地址，在解压前验证更新包签名。检查不附带个人事项、会议清单或系统配置报告。GitHub 仍可收到常规网络请求信息，如来源 IP 和应用版本。
+
 ## 从源码构建
 
-需要 Xcode Command Line Tools，项目使用 Swift 6.2 验证过，无第三方运行库依赖。尚未安装工具链时，可在终端运行 `xcode-select --install`。
+需要 Xcode Command Line Tools，项目使用 Swift 6.2 验证过。仓库内附 [Sparkle 2.11.2 运行库和许可证](Vendor/README.md)，构建时会校验并嵌入应用。尚未安装工具链时，可在终端运行 `xcode-select --install`。
 
 ```sh
 git clone https://github.com/Kismeu/CCF-DDL.git
@@ -123,7 +148,7 @@ cd CCF-DDL
 open "build/CCF会议倒计时.app"
 ```
 
-构建脚本会生成图标、编译 Swift 源码、复制离线目录并完成本地签名与校验，输出位于 `build/`。它不会覆盖已安装的应用。
+构建脚本会生成图标、编译 Swift 源码、复制离线目录并完成本地签名与校验，输出位于 `build/`。它不会覆盖已安装的应用。自行构建的版本默认也会检查本项目的正式更新。若要保留本地改动，可在「管理 → 应用」关闭自动检查。
 
 ### 运行测试
 
@@ -131,6 +156,8 @@ open "build/CCF会议倒计时.app"
 ./test.sh             # 日期解析、倒计时、时区换算、存储和旧版兼容性
 ./check-catalog.sh    # 多选、每周更新、退订、换届和重启
 ./check-feed.sh       # 联网刷新、缓存和离线回退
+./check-desktop.sh    # 临时目录中的访达替身、更新设置和下载地址
+./check-update.sh --online  # 在对应发行版源码中验证线上更新列表和安装包
 ```
 
 以下测试需要登录 Mac 桌面，会临时显示独立的测试窗口。测试使用单独的偏好与数据目录。
@@ -139,3 +166,7 @@ open "build/CCF会议倒计时.app"
 ./test.sh --windows   # 勾选、搜索、拖动、调整大小、桌面卡片与退出
 ./check-spaces.sh     # 短暂进入并退出全屏，验证窗口和卡片留在原桌面
 ```
+
+### 发布后续版本
+
+见[发布指南](docs/RELEASING.md)。只有更新了签名列表的正式版本才会触发提醒。单独推送源码或创建 GitHub 标签不会提示用户安装。

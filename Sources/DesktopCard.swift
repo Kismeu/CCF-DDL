@@ -159,9 +159,14 @@ final class DesktopPanel: NSPanel {
 
 struct DesktopActions: View {
     @ObservedObject var desktop: DesktopCardController
+    @ObservedObject var updates = SoftwareUpdates.shared
 
     var body: some View {
         Button { desktop.showMain?(nil) } label: { Label("打开主窗口", systemImage: "macwindow") }
+        Button { updates.checkNow() } label: {
+            Label(updates.versionAvailable.map { "查看新版本 " + $0 + "…" } ?? "检查应用更新…",
+                  systemImage: "arrow.down.circle")
+        }.disabled(!updates.canCheck)
         Button { desktop.desktopOnly() } label: { Label("仅显示桌面卡片", systemImage: "rectangle.on.rectangle") }
         Divider()
         ForEach(DesktopCardSize.allCases) { size in
@@ -236,6 +241,7 @@ struct DesktopSettings: View {
 
 struct DesktopCardView: View {
     @ObservedObject var model: CountdownModel
+    @ObservedObject var updates = SoftwareUpdates.shared
     @ObservedObject var desktop: DesktopCardController
 
     private var small: Bool { desktop.size == .small }
@@ -263,7 +269,16 @@ struct DesktopCardView: View {
             .overlay {
                 if !desktop.locked { DragRegion(card: true).accessibilityHidden(true) }
             }
-            if desktop.locked { Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(Paint.soft) }
+            if let version = updates.versionAvailable {
+                Button { updates.checkNow() } label: {
+                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 15)).foregroundStyle(Paint.blue)
+                        .frame(width: 19, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("有新版本 " + version + "，点击查看")
+                .accessibilityLabel("查看新版本 " + version)
+                .disabled(!updates.canCheck)
+            }
+            if desktop.locked && (!small || updates.versionAvailable == nil) { Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(Paint.soft) }
             Menu { DesktopActions(desktop: desktop) } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold))
                     .frame(width: 22, height: 24).contentShape(Rectangle())

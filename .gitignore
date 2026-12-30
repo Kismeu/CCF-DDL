@@ -24,3 +24,12 @@ feed.json
 *.plist.local
 .env
 .env.*
+
+# Keep release-signing material out of source control.
+*.p8
+*.p12
+*.pem
+*.key
+*.keychain*
+*.priv
+*.signature

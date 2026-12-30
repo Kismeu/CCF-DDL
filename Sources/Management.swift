@@ -225,6 +225,7 @@ struct ManagementView: View {
                 Text("A 类会议").tag(0)
                 Text("我的内容").tag(1)
                 Text("桌面卡片").tag(2)
+                Text("应用").tag(3)
             }.pickerStyle(.segmented).labelsHidden()
                 .padding(.horizontal, 14).padding(.bottom, 12)
             Rule()
@@ -236,6 +237,7 @@ struct ManagementView: View {
                         Rule()
                         myContent
                     case 2: DesktopSettings(desktop: desktop)
+                    case 3: ApplicationSettings()
                     default: subscription
                     }
                 }.padding(.horizontal, compact ? 13 : 22).padding(.vertical, 16)

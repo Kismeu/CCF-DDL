@@ -7,6 +7,7 @@ struct CountdownView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if !model.managing { UpdateBanner() }
             if let issue = model.storageIssue {
                 StatusLine(text: issue, warning: true)
             }

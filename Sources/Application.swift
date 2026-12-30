@@ -11,6 +11,7 @@ import SwiftUI
     private let frameDefaults: UserDefaults
     private let appName = "会议投稿倒计时"
     private var closing = false
+    private let updates = SoftwareUpdates.shared
 
     init(rememberWindow: Bool = true, frameDefaults: UserDefaults = .standard,
          makeModel: @escaping @MainActor () -> CountdownModel = { CountdownModel() }) {
@@ -31,9 +32,24 @@ import SwiftUI
         desktop.showMain = { [weak self] entry in self?.revealDashboard(entry) }
         desktop.minimizeMain = { [weak self] in self?.minimizeStandardWindows() }
         desktop.present()
+        updates.editing = { [weak self] in
+            guard let model = self?.model else { return false }
+            if model.editor != nil || model.goalEditor != nil || model.pendingDelete != nil { return true }
+            guard let draft = model.adding?.draft else { return false }
+            return !draft.title.isEmpty || !draft.note.isEmpty || !draft.link.isEmpty
+        }
+        updates.preserveDesktopMode = { [weak self] in
+            guard let self, let win = self.window else { return false }
+            return self.desktop.enabled && (!win.isVisible || win.isMiniaturized)
+        }
+        #if !CHECKS
+        try? DesktopShortcut.repair(afterUpdate: true)
+        #endif
+        updates.start()
+        let resumeCard = updates.resumeDesktopOnly()
         // An update can relaunch just the existing desktop card without
         // reopening a minimized dashboard. A normal Dock click still restores it.
-        if desktop.enabled && CommandLine.arguments.contains("--desktop-only") { return }
+        if desktop.enabled && (resumeCard || CommandLine.arguments.contains("--desktop-only")) { return }
         if NSApp.isActive { window.makeKeyAndOrderFront(nil) }
         else { window.orderBack(nil) }
     }
@@ -141,8 +157,15 @@ import SwiftUI
     }
 
     private var currentWindow: NSWindow {
-        if let directoryWindow, NSApp.keyWindow === directoryWindow { return directoryWindow }
-        return window
+        guard let directoryWindow else { return window }
+        // A menu command can arrive while AppKit is between key windows.
+        // Follow the frontmost countdown window during this transition.
+        for candidate in [NSApp.keyWindow, NSApp.mainWindow].compactMap({ $0 }) {
+            if candidate === directoryWindow || candidate === window { return candidate }
+        }
+        return NSApp.orderedWindows.first {
+            ($0 === directoryWindow || $0 === window) && $0.isVisible && !$0.isMiniaturized
+        } ?? window
     }
 
     private func stepSize(_ direction: Int) {
@@ -242,6 +265,19 @@ import SwiftUI
         return false
     }
 
+    @objc func checkSoftware(_ sender: Any?) { updates.checkNow() }
+    @objc func toggleSoftwareChecks(_ sender: Any?) { updates.setAutomatic(!updates.automatic) }
+
+    @objc func repairDesktopIcon(_ sender: Any?) {
+        updates.repairShortcut()
+        let alert = NSAlert()
+        alert.messageText = updates.shortcutResult ?? "请检查桌面入口。"
+        alert.addButton(withTitle: "好")
+        if let window, window.isVisible && !window.isMiniaturized && window.attachedSheet == nil {
+            alert.beginSheetModal(for: window)
+        } else { alert.runModal() }
+    }
+
     @objc func addItem(_ sender: Any?) { model.openAdd() }
     @objc func findVenue(_ sender: Any?) { model.findVenue() }
     @objc func manualItem(_ sender: Any?) { model.openAdd(.manual) }
@@ -249,7 +285,12 @@ import SwiftUI
     @objc func manage(_ sender: Any?) { model.toggleManagement() }
     @objc func refresh(_ sender: Any?) { model.refresh() }
     @objc func closeItem(_ sender: Any?) {
-        if model.adding != nil && (NSApp.keyWindow === directoryWindow || NSApp.keyWindow == nil) { model.finishAdding() }
+        if let key = NSApp.keyWindow, key !== window, key !== directoryWindow, key.sheetParent == nil {
+            // Let the updater (or the About panel) handle its own close button.
+            key.performClose(sender)
+            return
+        }
+        if model.adding != nil && currentWindow === directoryWindow { model.finishAdding() }
         else if model.goalEditor != nil { model.goalEditor = nil }
         else if model.editor != nil { model.editor = nil }
         else if model.pendingDelete != nil { model.pendingDelete = nil }
@@ -259,8 +300,15 @@ import SwiftUI
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let model else { return false }
         switch menuItem.action {
+        case #selector(checkSoftware(_:)):
+            menuItem.title = updates.versionAvailable.map { "查看更新 " + $0 + "…" } ?? "检查应用更新…"
+            return updates.canCheck
+        case #selector(toggleSoftwareChecks(_:)):
+            menuItem.state = updates.automatic ? .on : .off
+            return true
         case #selector(addItem(_:)), #selector(manualItem(_:)), #selector(journalItem(_:)), #selector(manage(_:)): return model.canOpenEditor || model.adding != nil
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(defaultSize(_:)):
+            if let key = NSApp.keyWindow, key !== window, key !== directoryWindow { return false }
             return window != nil && !currentWindow.styleMask.contains(.fullScreen) && currentWindow.attachedSheet == nil
         case #selector(toggleDesktop(_:)):
             menuItem.state = desktop.enabled ? .on : .off
@@ -288,7 +336,10 @@ import SwiftUI
         }
         let app = group(appName)
         add(app, "关于" + appName, #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", NSApp)
+        add(app, "检查应用更新…", #selector(checkSoftware(_:)), "", self)
+        add(app, "自动检查新版本", #selector(toggleSoftwareChecks(_:)), "", self)
         app.addItem(.separator())
+        add(app, "创建或修复桌面图标…", #selector(repairDesktopIcon(_:)), "", self)
         add(app, "管理内容…", #selector(manage(_:)), ",", self)
         app.addItem(.separator())
         add(app, "隐藏" + appName, #selector(NSApplication.hide(_:)), "h", NSApp)

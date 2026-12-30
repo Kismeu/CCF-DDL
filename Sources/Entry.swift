@@ -8,6 +8,16 @@ import AppKit
             catch { fputs("FAIL: \(error)\n", stderr); exit(1) }
             return
         }
+        if CommandLine.arguments.contains("--repair-desktop-shortcut") {
+            do {
+                try DesktopShortcut.repair()
+                print("Desktop shortcut verified.")
+            } catch {
+                fputs("Desktop shortcut: \(error.localizedDescription)\n", stderr)
+                exit(1)
+            }
+            return
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let delegate = AppDelegate()

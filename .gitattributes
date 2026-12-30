@@ -1,0 +1,2 @@
+# Keep the complete third-party notice byte-for-byte as distributed upstream.
+Vendor/Sparkle-LICENSE.txt -text whitespace=-blank-at-eol
